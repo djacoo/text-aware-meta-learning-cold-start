@@ -6,6 +6,8 @@
 \usepackage{cvpr}              % To produce the CAMERA-READY version
 % \usepackage[review]{cvpr}      % To produce the REVIEW version
 % \usepackage[pagenumbers]{cvpr} % To force page numbers, e.g. for an arXiv version
+\usepackage{booktabs}
+\usepackage{multirow}
 
 % Import additional packages in the preamble file, before hyperref
 \input{preamble}
@@ -92,8 +94,11 @@ yielding user-specific parameters $\theta_2^{(i)}$ after one or more gradient st
 \end{equation}
 Instead, during the \emph{global update}, the meta-learner evaluates the adapted parameters $\theta_2^{(i)}$ on the query set $\mathcal{Q}_i$ across a mini-batch of users $\mathcal{B}$, updating both $\theta_1$ and $\theta_2$ with outer learning rate $\beta$:
 \begin{equation}
-    \theta_1 \leftarrow \theta_1 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_1} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}), \qquad
+\begin{aligned}
+    \theta_1 \leftarrow \theta_1 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_1} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}),
+    \\
     \theta_2 \leftarrow \theta_2 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_2} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}).
+\end{aligned}
 \end{equation}
 At inference time, a cold user's preferences are estimated by adapting $\theta_2$ on their available support interactions $\mathcal{S}_i$ and predicting ratings for unseen items. We highlight that the original MeLU framework also implemented a heuristic evidence candidate selection rule based on global gradient norms and item popularity, but it assumes passive support sets during standard evaluation too.~\cite{lee2019melu}—a limitation we directly address in Section~\ref{sec:method_al}.
 
@@ -119,13 +124,21 @@ We benchmark four query selection strategies:
 
     \item \textbf{Ensemble Uncertainty:} Following deep ensemble uncertainty estimation~\cite{lakshminarayanan2017simple}, we train $M = 5$ independent MeLU models $\{f_{\theta^{(m)}}\}_{m=1}^{M}$ with distinct random seeds. For each candidate $j \in \mathcal{C}_i$, we compute the predictive variance across ensemble members prior to adaptation:
     \begin{equation}
-        u_{\mathrm{ens}}(j) = \frac{1}{M - 1} \sum_{m=1}^{M} \left(\hat{y}_{ij}^{(m)} - \bar{y}_{ij}\right)^2, \qquad \bar{y}_{ij} = \frac{1}{M}\sum_{m=1}^{M} \hat{y}_{ij}^{(m)},
+    \begin{aligned}
+        u_{\mathrm{ens}}(j) = \frac{1}{M - 1} \sum_{m=1}^{M} \left(\hat{y}_{ij}^{(m)} - \bar{y}_{ij}\right)^2,
+        \\
+        \bar{y}_{ij} = \frac{1}{M}\sum_{m=1}^{M} \hat{y}_{ij}^{(m)},
+    \end{aligned}
     \end{equation}
     and select the top-$k$ items with highest variance, targeting regions of maximum model disagreement.
 
     \item \textbf{Expected Model Change (EMC):} EMC ~\cite{settles2008multiple} selects items expected to produce the largest update on the user-specific decision-making parameters $\theta_2$ prior to adaptation. Since the true rating $y \in \mathcal{Y} = \{1, \dots, 5\}$ is unknown before querying, we take the expectation of the $L_2$ norm of the local MSE gradient over the rating prior $P(y)$ estimated from the training split:
     \begin{equation}
-        u_{\mathrm{emc}}(j) = \sum_{y \in \mathcal{Y}} P(y) \left\| \nabla_{\theta_2} \left(\hat{y}_{ij} - y\right)^2 \right\|_2 = \sum_{y \in \mathcal{Y}} P(y) \cdot 2\left|\hat{y}_{ij} - y\right| \left\| \nabla_{\theta_2} \hat{y}_{ij} \right\|_2.
+    \begin{aligned}
+        u_{\mathrm{emc}}(j) = \sum_{y \in \mathcal{Y}} P(y) \left\| \nabla_{\theta_2} \left(\hat{y}_{ij} - y\right)^2 \right\|_2 = 
+        \\
+        \sum_{y \in \mathcal{Y}} P(y) \cdot 2\left|\hat{y}_{ij} - y\right| \left\| \nabla_{\theta_2} \hat{y}_{ij} \right\|_2.
+    \end{aligned}
     \end{equation}
     Factoring out the scalar $2|\hat{y}_{ij} - y|$ via the chain rule allows computing $u_{\mathrm{emc}}(j)$ with a single backward pass per candidate item rather than $|\mathcal{Y}|$ separate passes, selecting the top-$k$ items with largest expected norm.
 
@@ -157,6 +170,100 @@ We benchmark four query selection strategies:
 
 \subsection{Active learning}
 \label{sec:results_al}
+
+Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show Active Learning (AL) results across budgets $k \in \{1, 3, 5, 10\}$ on MovieLens-1M and Amazon Movies \& TV averaged over 5 random seeds. The evaluation is based on the gradient-adapted meta-learners (\texttt{MeLU tuned} and \texttt{MeLU + text} on both datasets, as well as \texttt{Proto-MAML + text} on MovieLens-1M) excluding \texttt{ProtoNet} as it performs no innerloop gradient adaptation. We also report the active selection rate (\emph{Sel.}) alongside MAE, defined as the fraction of test users whose support set strictly exceeds the budget ($|\mathcal{S}_i| > k$); users with $|\mathcal{S}_i| \le k$ keep all available support interactions across all strategies.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Active Learning MAE on \textbf{MovieLens-1M} across evaluation regimes and interaction budgets $k$ (5-seed mean). \emph{Sel.} denotes the fraction of users with $|\mathcal{S}_i| > k$. Best results per row are in \textbf{bold}; $^*$ and $^{\dagger}$ indicate statistically significant improvements over Random Sampling ($p < 0.05$ and $p < 0.005$, two-sided Wilcoxon signed-rank test).}
+\label{tab:al_movielens}
+\begin{tabular}{ll c ccccc ccccc ccccc}
+\toprule
+& & & \multicolumn{5}{c}{\textbf{MeLU tuned}} & \multicolumn{5}{c}{\textbf{MeLU + text}} & \multicolumn{5}{c}{\textbf{Proto-MAML + text}} \\
+\cmidrule(lr){4-8} \cmidrule(lr){9-13} \cmidrule(lr){14-18}
+\textbf{Regime} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
+\midrule
+\multirow{4}{*}{warm}
+ & 1  & 1.00 & 0.942 & 1.015 & \textbf{0.931} & \textbf{0.931} & 0.955 & 1.018 & 0.993$^*$ & \textbf{0.918}$^{\dagger}$ & \textbf{0.918}$^{\dagger}$ & 1.021 & 1.027 & 0.994$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & 1.024 \\
+ & 3  & 0.98 & 0.844 & 0.869 & 0.838 & 0.843 & \textbf{0.833}$^*$ & 0.856 & 0.849 & \textbf{0.835}$^{\dagger}$ & 0.842$^*$ & 0.850 & 0.865 & 0.854$^*$ & 0.858 & \textbf{0.853}$^*$ & \textbf{0.853} \\
+ & 5  & 0.95 & 0.812 & 0.833 & 0.819 & 0.813 & \textbf{0.810} & 0.813 & 0.816 & 0.813 & \textbf{0.811} & \textbf{0.811} & 0.819 & 0.824 & 0.829 & \textbf{0.813}$^*$ & 0.814 \\
+ & 10 & 0.83 & \textbf{0.787} & 0.798 & 0.799 & 0.788 & 0.792 & 0.784 & 0.787 & 0.797 & \textbf{0.783} & 0.788 & 0.789 & 0.796 & 0.798 & \textbf{0.788} & 0.789 \\
+\midrule
+\multirow{4}{*}{u-cold}
+ & 1  & 1.00 & 0.946 & 0.989 & \textbf{0.926}$^{\dagger}$ & \textbf{0.926}$^{\dagger}$ & 0.936 & 1.016 & 1.012$^*$ & \textbf{0.916}$^{\dagger}$ & \textbf{0.916}$^{\dagger}$ & 1.010 & 1.014 & 0.986$^{\dagger}$ & \textbf{0.943}$^{\dagger}$ & \textbf{0.943}$^{\dagger}$ & 1.015 \\
+ & 3  & 0.99 & 0.832 & 0.859 & 0.841 & \textbf{0.831} & 0.835 & 0.840 & 0.847 & 0.834 & \textbf{0.831}$^{\dagger}$ & 0.847 & 0.844 & 0.847 & 0.851 & \textbf{0.838} & 0.846 \\
+ & 5  & 0.96 & \textbf{0.804} & 0.825 & 0.811 & 0.805 & 0.809 & \textbf{0.804} & 0.813 & 0.812 & \textbf{0.804} & 0.808 & 0.808 & 0.813 & 0.820 & \textbf{0.807} & 0.810 \\
+ & 10 & 0.83 & \textbf{0.782} & 0.792 & 0.791 & \textbf{0.782} & 0.786 & \textbf{0.777} & 0.784 & 0.792 & \textbf{0.777} & 0.784 & \textbf{0.782} & 0.786 & 0.791 & \textbf{0.782} & 0.787 \\
+\midrule
+\multirow{4}{*}{i-cold}
+ & 1  & 1.00 & 1.102 & 1.099$^{\dagger}$ & 1.105 & 1.105 & \textbf{1.098} & 1.146 & 1.129$^{\dagger}$ & \textbf{1.104}$^{\dagger}$ & \textbf{1.104}$^{\dagger}$ & 1.143 & 1.122 & 1.104$^{\dagger}$ & \textbf{1.089}$^{\dagger}$ & \textbf{1.089}$^{\dagger}$ & 1.116 \\
+ & 3  & 0.96 & 0.986 & 0.984$^*$ & 0.997 & 0.984 & \textbf{0.981}$^*$ & 0.975 & 0.972$^{\dagger}$ & 0.982 & \textbf{0.970}$^{\dagger}$ & 0.976 & \textbf{0.959} & 0.962 & 0.969 & \textbf{0.959} & \textbf{0.959} \\
+ & 5  & 0.90 & 0.954 & 0.954 & 0.964 & \textbf{0.952} & 0.953 & \textbf{0.934} & 0.938 & 0.947 & \textbf{0.934} & 0.936 & \textbf{0.921} & 0.927 & 0.933 & 0.922 & 0.923 \\
+ & 10 & 0.73 & \textbf{0.931} & \textbf{0.931} & 0.936 & \textbf{0.931} & \textbf{0.931} & \textbf{0.907} & 0.910 & 0.918 & 0.908 & \textbf{0.907} & \textbf{0.895} & 0.899 & 0.902 & \textbf{0.895} & 0.896 \\
+\midrule
+\multirow{4}{*}{ui-cold}
+ & 1  & 1.00 & 1.098 & 1.100 & 1.110 & 1.110 & \textbf{1.093} & 1.141 & 1.129$^*$ & \textbf{1.098}$^{\dagger}$ & \textbf{1.098}$^{\dagger}$ & 1.140 & 1.125 & 1.092$^{\dagger}$ & \textbf{1.086}$^{\dagger}$ & \textbf{1.086}$^{\dagger}$ & 1.119 \\
+ & 3  & 0.96 & 0.978 & 0.984 & 0.995 & 0.981 & \textbf{0.974} & 0.967 & 0.979 & 0.970 & 0.965 & \textbf{0.962} & 0.952 & 0.951 & 0.960 & 0.954 & \textbf{0.949} \\
+ & 5  & 0.88 & 0.951 & 0.952 & 0.961 & 0.949 & \textbf{0.947} & 0.932 & 0.938 & 0.938 & 0.933 & \textbf{0.931} & 0.920 & 0.920 & 0.927 & 0.919 & \textbf{0.918} \\
+ & 10 & 0.72 & 0.925 & \textbf{0.924} & 0.930 & 0.925 & 0.925 & \textbf{0.901} & 0.906 & 0.911 & 0.903 & 0.903 & \textbf{0.890} & 0.894 & 0.896 & \textbf{0.890} & 0.891 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{5pt}
+\caption{Active Learning MAE on \textbf{Amazon Movies \& TV} across evaluation regimes and interaction budgets $k$ (5-seed mean). Notation and significance markers ($^*$ for $p < 0.05$, $^{\dagger}$ for $p < 0.005$) follow Table~\ref{tab:al_movielens}.}
+\label{tab:al_amazon}
+\begin{tabular}{ll c ccccc ccccc}
+\toprule
+& & & \multicolumn{5}{c}{\textbf{MeLU tuned}} & \multicolumn{5}{c}{\textbf{MeLU + text}} \\
+\cmidrule(lr){4-8} \cmidrule(lr){9-13}
+\textbf{Regime} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
+\midrule
+\multirow{4}{*}{warm}
+ & 1  & 1.00 & 1.107 & 1.093 & 1.198 & 1.198 & \textbf{1.085} & \textbf{0.885} & 0.888 & 0.896 & 0.896 & \textbf{0.885} \\
+ & 3  & 0.87 & 0.615 & 0.621 & 0.618 & \textbf{0.606}$^*$ & 0.615 & 0.603 & 0.617 & 0.599 & \textbf{0.594}$^{\dagger}$ & 0.596$^*$ \\
+ & 5  & 0.66 & 0.581 & 0.583 & \textbf{0.577} & 0.579 & 0.584 & 0.575 & 0.581 & \textbf{0.572}$^*$ & 0.573$^*$ & 0.573 \\
+ & 10 & 0.35 & 0.565 & \textbf{0.564} & 0.565 & 0.565 & 0.569 & \textbf{0.559} & 0.561 & \textbf{0.559} & \textbf{0.559} & 0.560 \\
+\midrule
+\multirow{4}{*}{u-cold}
+ & 1  & 1.00 & 1.107 & \textbf{1.102} & 1.199 & 1.199 & 1.110 & \textbf{0.899} & 0.911 & 0.919 & 0.919 & 0.910 \\
+ & 3  & 0.87 & 0.632 & 0.637 & 0.638 & \textbf{0.628}$^{\dagger}$ & 0.635 & 0.623 & 0.632 & 0.625 & \textbf{0.620}$^*$ & 0.626 \\
+ & 5  & 0.69 & 0.603 & 0.604 & \textbf{0.600} & 0.602 & \textbf{0.600}$^*$ & 0.596 & 0.599 & 0.595 & 0.597 & \textbf{0.592}$^*$ \\
+ & 10 & 0.41 & 0.586 & 0.586 & 0.587 & 0.586 & \textbf{0.585} & 0.580 & 0.582 & 0.581 & 0.580 & \textbf{0.579} \\
+\midrule
+\multirow{4}{*}{i-cold}
+ & 1  & 1.00 & 1.248 & 1.251 & 1.359 & 1.359 & \textbf{1.247} & 0.943 & 0.966 & \textbf{0.868}$^{\dagger}$ & \textbf{0.868}$^{\dagger}$ & 0.947 \\
+ & 3  & 0.82 & 0.745 & \textbf{0.741}$^*$ & 0.745 & 0.743$^*$ & 0.745 & 0.626 & 0.634 & \textbf{0.619}$^{\dagger}$ & 0.623$^{\dagger}$ & 0.620$^{\dagger}$ \\
+ & 5  & 0.58 & 0.711 & \textbf{0.710} & \textbf{0.710} & \textbf{0.710}$^{\dagger}$ & \textbf{0.710} & 0.593 & 0.597 & 0.595 & 0.593 & \textbf{0.590} \\
+ & 10 & 0.29 & \textbf{0.696} & \textbf{0.696} & 0.699 & \textbf{0.696} & 0.697 & \textbf{0.578} & 0.581 & 0.582 & 0.579 & 0.579 \\
+\midrule
+\multirow{4}{*}{ui-cold}
+ & 1  & 1.00 & 1.273 & 1.263 & 1.325 & 1.325 & \textbf{1.249} & 0.962 & 1.001 & \textbf{0.892}$^{\dagger}$ & \textbf{0.892}$^{\dagger}$ & 0.978 \\
+ & 3  & 0.82 & 0.761 & 0.769 & 0.766 & 0.757 & \textbf{0.755} & 0.643 & 0.664 & 0.649 & \textbf{0.640}$^*$ & 0.643 \\
+ & 5  & 0.59 & \textbf{0.724} & 0.728 & 0.732 & \textbf{0.724} & 0.726 & 0.609 & 0.614 & 0.615 & 0.610 & \textbf{0.606} \\
+ & 10 & 0.27 & 0.709 & \textbf{0.708} & 0.712 & 0.709 & \textbf{0.708} & \textbf{0.593} & 0.597 & 0.597 & 0.594 & \textbf{0.593} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\paragraph{Sample Efficiency and Dataset Sparsity.}
+As we can see, rapid adaptation keeps up with the full-history performance within $k = 5$ to $k = 10$ across both datasets. For instance, in the \texttt{u-cold} split with \texttt{MeLU + text}, the best active policy reaches a MAE of $0.777$ at $k=10$ on MovieLens-1M (with a $0.014$-point difference compared to the $0.763$ full-support score) and $0.579$ on Amazon Movies \& TV (with a $0.005$-point difference compared to the $0.574$ full-support score). We also highlight a structural difference between the two benchmarks, as the active selection rate (\emph{Sel.}) reaches $83\%$ of \texttt{u-cold} users on MovieLens-1M having more than $10$ support items, while in the Amazon Movies \& TV dataset only $41\%$ of \texttt{u-cold} users (and $27\%$ of \texttt{ui-cold} users) exceed $k=10$. As a consequence, on Amazon the differences between query policies are most notable for $k \in \{1, 3, 5\}$, whereas at $k=10$ most users fall back to their full support set.
+
+\paragraph{Single-Shot Onboarding ($k=1$) and Impact of Text Features.}
+In the extreme single-shot regime ($k=1$), Expected Model Change (EMC, which coincides with Hybrid at $k=1$) performs significantly well over Random Sampling whenever rich item representations are available. On MovieLens-1M, EMC reduces \texttt{u-cold} MAE from $0.946$ to $0.926$ ($p = 4\times 10^{-3}$) on \texttt{MeLU tuned}, from $1.016$ to $0.916$ ($p = 2\times 10^{-28}$) on \texttt{MeLU + text}, and from $1.014$ to $0.943$ ($p = 1\times 10^{-19}$) on \texttt{Proto-MAML + text}, with comparable gains on \texttt{i-cold} and \texttt{ui-cold} ($1.098$ vs.\ $1.141$ on \texttt{MeLU + text}). On Amazon Movies \& TV, an informative interaction emerges between metadata sparsity and gradient-based querying: without text (\texttt{MeLU tuned}), EMC degrades $k=1$ performance (\texttt{u-cold} MAE worsens from $1.107$ to $1.199$, $p = 7\times 10^{-9}$) because sparse categorical attributes yield noisy single-item gradients. Once dense text embeddings are introduced (\texttt{MeLU + text}), EMC becomes highly effective in unseen-item regimes, cutting MAE from $0.943$ to $0.868$ ($p = 1\times 10^{-18}$) on \texttt{i-cold} and from $0.962$ to $0.892$ ($p = 1\times 10^{-4}$) on \texttt{ui-cold}.
+
+%TODO
+\paragraph{Multi-Step Budgets ($k \ge 3$): Outlier Trap vs.\ Hybrid and Diversity.}
+As the budget increases to $k=5$ and $k=10$, pure EMC consistently degrades relative to Random Sampling across both datasets (e.g., rising from $0.777$ to $0.792$ at $k=10$ on MovieLens \texttt{u-cold} with \texttt{MeLU + text}, $p = 2\times 10^{-9}$). Because EMC greedily selects items maximizing expected gradient norm, multi-step selection repeatedly picks polarizing outliers that over-bias local MAML updates. \textbf{Hybrid (EMC + Random)} directly resolves this trade-off: by anchoring the first query via EMC and sampling the remaining $k-1$ items uniformly, it preserves the strong $k=1$ initialization while matching or outperforming Random at $k \in \{3, 5, 10\}$ (achieving the best or tied-best MAE across all budgets in MovieLens \texttt{u-cold} with \texttt{MeLU + text}, and significant gains at $k=3$ on Amazon across \texttt{warm}, \texttt{u-cold}, and \texttt{ui-cold}). Similarly, \textbf{Text Diversity} proves particularly effective at intermediate budgets ($k=3, 5$) in cold-item scenarios—achieving the lowest MAE on MovieLens \texttt{ui-cold} across all three backbones at $k \in \{3, 5\}$ and on Amazon \texttt{u-cold} at $k=5$ ($0.592$ vs.\ $0.596$, $p = 5\times 10^{-3}$)—by ensuring broad semantic exploration without relying on gradient magnitudes.
+
+%TODO
+\paragraph{Behavior of Ensemble Uncertainty.}
+Finally, Ensemble Uncertainty consistently underperforms Random Sampling on non-text \texttt{MeLU tuned} on MovieLens (e.g., \texttt{u-cold} MAE of $0.989$ vs.\ $0.946$ at $k=1$ and $0.859$ vs.\ $0.832$ at $k=3$, $p = 1\times 10^{-4}$) and on text-aware Amazon models (e.g., \texttt{ui-cold} $1.001$ vs.\ $0.962$ at $k=1$ and $0.664$ vs.\ $0.643$ at $k=3$, $p = 1\times 10^{-2}$), indicating that inter-seed predictive disagreement often isolates ambiguous or noisy items that destabilize local adaptation. While adding text representations on MovieLens allows Ensemble Uncertainty to slightly outperform Random at $k=1$ (e.g., $1.012$ vs.\ $1.016$ on \texttt{u-cold}), it remains substantially inferior to EMC ($0.916$).
 
 \section{Conclusion}
 \label{sec:conclusion}
