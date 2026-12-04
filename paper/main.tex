@@ -44,37 +44,39 @@ University of Verona\\
 \maketitle
 
 \begin{abstract}
-A critical issue of recommender systems is the cold-start problem, which makes giving to new users an accurate personalized product hard and complicated due to scarce interaction history and not enough data to work with. While modern meta-learning methods such as MeLU enable rapid adaptation, they still rely exclusively on categorical data, which limit generalization on unseen items, and furthermore they are based on an assumption of passive and not-well refined support sets that still require dozens of user ratings. In this work, we address both challenges by adding semantic textual representations and Active Learning (AL) into the MeLU baseline on the MovieLens-1M and Amazon Movies \& TV datasets. First of all, we augment item representations with embeddings extracted from movie plots via BGE, evaluating model performance across different regimes. Then, to deal with the second obstacle, we introduce a new evaluation protocol by comparing five selection strategies: Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Hybrid, and Text Diversity. Experiments show that wise query selection is able to surpass full-history adaptation even with very few interactions (with $k=1$, EMC yields the lowest error-MAE of $0.926$). On the other hand, we noticed that high variance items polarized outliers, which destabilized local gradient updates, as shown by Ensemble Uncertainty.
+Recommender systems struggle with new users and new items, because there are few ratings to learn from, or none. MeLU uses meta-learning to adapt a shared model to each user from a few ratings, but it describes items only through categorical fields and takes the ratings of a new user as given. We extend MeLU in three ways and test them on MovieLens-1M and Amazon Movies \& TV. We add the text of the items through pretrained sentence encoders, we start the adaptation of each user from a prototype built on the texts of the items they rated, and we compare five strategies to choose which items a new user should rate. On MovieLens-1M the text lowers the MAE on new items from 0.918 to 0.892, and the prototype lowers it to 0.882. When a new user gives a single rating, choosing the item with Expected Model Change lowers the error from 1.016 to 0.916, while with ten ratings a random choice is about as good as the others. The average rating of the user is still hard to beat, above all on Amazon. The code is available at \url{https://github.com/djacoo/text-aware-meta-learning-cold-start}.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
 
-Recommender systems have become a fundamental tool in the digital era, helping users to filter among lots of possibilities and choices. Despite their evolution, these systems still face hard challenges, in particular the so-called ``cold-start'' scenarios, where it is tough to select which items are better to provide to users given the scarcity of data collected up until that moment. Real possible scenarios could be the release of a new product, the onboarding of new users or platforms with sparse data~\cite{zhang2025coldstart}. Gradient-based meta-learning has become a foundational approach for few-shot personalization. Specifically, the Meta-Learned User Preference Estimator (MeLU) builds on Model-Agnostic Meta-Learning (MAML) to learn a shared set of starting parameters across users, allowing the model to quickly adapt to a new user's preferences in just a few local gradient steps~\cite{lee2019melu}. Despite its effectiveness, standard meta-learning recommendation still faces three main limitations that make it difficult to use:
+Recommender systems help users to choose among many products. They still have problems in the so-called ``cold-start'' scenarios, where there is little data to decide which items to recommend. This happens when a new product is released, when a new user signs up, or on platforms with sparse data~\cite{zhang2025coldstart}. Meta-learning is one way to adapt a model to a user from a few ratings. The Meta-Learned User Preference Estimator (MeLU) builds on Model-Agnostic Meta-Learning (MAML) to learn a shared set of starting parameters across users, allowing the model to quickly adapt to a new user's preferences in just a few local gradient steps~\cite{lee2019melu}. This approach has three main limitations:
 
 \begin{enumerate}
-    \item \textbf{Shallow Item Representations:} standard meta-learning recommenders mostly represent items using discrete IDs and sparse categorical tags (such as genres, actors, or directors). For new, unrated items, these basic features fail to capture indirect semantic similarities with content the user has already rated.
-    \item \textbf{Uniform Initialization and Demographic Dependance:} standard MAML begins local adaptation from the exact same global parameters for every user, often relying on explicit demographic data (like age, gender, or occupation). This makes generalization less valuable when users have very different tastes, and makes the approach unusable on platforms that lack demographic profiles.
-    \item \textbf{Passive User Onboarding:} existing frameworks treat a user's initial history as a passively collected list, typically requiring dozens of ratings per user. To avoid asking a new user 30--50 times to rate different items, it is required to actively choose which items to show to them.
+    \item Items are mostly represented by categorical fields, such as genres, actors or directors. For a new item these fields do not show how similar it is to what the user has already rated.
+    \item Adaptation starts from the same parameters for every user, often with the help of demographic data such as age, gender or occupation. Some platforms do not have these data.
+    \item The first ratings of a user are taken as given, and there can be many of them: in MovieLens-1M a new user has a median of 30 ratings to adapt on. If we have to ask for these ratings, it is better to choose which items to ask about.
 \end{enumerate}
 
-In this paper, we address all three challenges by implementing a unified text-aware meta-learning framework built upon dense semantic representations extracted from item descriptions (movie plots).
+In this paper we work on all three limitations, using the text of the items.
 First, we add to MeLU the text of each item, and we test which encoder to use and whether the text should replace the categorical fields or be used together with them.
 Second, [TODO]
-Third, we integrate Active Learning (AL) directly into the meta-testing phase. We notice that standard evaluation protocols that dynamically split candidate pools into support and query sets accidentally introduce evaluation leakage, since different selection strategies end up being tested on items of varying difficulty. To ensure a fair comparison, we introduce a leak-free evaluation protocol and test five selection criteria under tight budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Hybrid, and Text Diversity. Our experiment on MovieLens-1M and Amazon Movies \& TV show that active selection is able to match or surpass full-history adaptation using only 5 to 10 queried items. Specifically, analytically weighted EMC works best for single-shot onboarding ($k=1$) when supported by rich item features, while Hybrid and Text Diversity reach the highest overall accuracy at $k=3$ and $k=5$. On the other hand, Ensemble Uncertainty underperforms random selection on the base model, due to high-variance items acting as polarizing outliers that make MAML gradient updates misinterpret.
+Third, we use Active Learning (AL) to choose which items a new user rates. We compare five strategies with small budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Text Diversity and Hybrid. All of them are tested on the same query items. With ten ratings the error gets close to the one obtained with all the available ratings, but it is never lower. With a single rating EMC is the best choice when the model uses the text, except on Amazon when the items are already known. Hybrid is equal to EMC with one rating and stays close to random choice with more.
 
 \section{Method}
 \label{sec:method}
 
 \subsection{MeLU}
 \label{sec:melu}
-MeLU~\cite{lee2019melu} faces the cold-start problem as an optimization-based meta-learning problem, which is built upon MAML. Here each user $i$ corresponds to an individual learning task $\mathcal{T}_i$, and its interaction history is separated into a \emph{support set} $\mathcal{S}_i$ used for local personalization and a \emph{query set} $\mathcal{Q}_i$ which serves as a tool for evaluating generalization and compute global meta-updates.
+MeLU~\cite{lee2019melu} treats the cold-start problem as a meta-learning problem and is built upon MAML~\cite{finn2017maml}. Here each user $i$ corresponds to an individual learning task $\mathcal{T}_i$, and its interaction history is separated into a \emph{support set} $\mathcal{S}_i$ used for local personalization and a \emph{query set} $\mathcal{Q}_i$ used to evaluate the adapted model and to compute the global updates.
 
 \paragraph{User Preference Estimator.}
 Given a user $i$ with $P$ categorical attributes and an item $j$ with $Q$ categorical attributes, MeLU first maps each one-hot feature vector $c_{ip}$ and $c_{jq}$ into dense $d_e$-dimensional embeddings by concatenating learned embedding matrices $E_{ip}$ and $E_{jq}$ into user and item representations:
 \begin{equation}
-    U_i = [E_{i1}c_{i1}; \dots; E_{iP}c_{iP}]^\top, \qquad
-    I_j = [E_{j1}c_{j1}; \dots; E_{jQ}c_{jQ}]^\top.
+\begin{aligned}
+    U_i &= [E_{i1}c_{i1}; \dots; E_{iP}c_{iP}]^\top, \\
+    I_j &= [E_{j1}c_{j1}; \dots; E_{jQ}c_{jQ}]^\top.
+\end{aligned}
 \end{equation}
 We denote the set of all user and item embedding parameters as $\theta_1$. The concatenated representation $x_0 = [U_i; I_j]$ is fed into an $N$-layer fully-connected decision-making network followed by a linear output layer to predict the explicit rating $\hat{y}_{ij}$:
 \begin{equation}
@@ -84,7 +86,7 @@ We denote the set of all user and item embedding parameters as $\theta_1$. The c
 for $n \in \{1, \dots, N\}$. We denote the decision-making and output layer parameters as $\theta_2 = \{W_1, b_1, \dots, W_N, b_N, W_o, b_o\}$.
 
 \paragraph{Double-Level Meta-Optimization.}
-In order to adapt a user’s specific tastes, the strategy MeLU exploits to accomplish its goal and to avoid overfitting on scarce interactions is to decouple parameter updates into a local inner loop and a global outer one. During the \emph{local update}, stable entity representations are preserved by keeping the embedding parameters $\theta_1$ frozen, while only the decision-making parameters $\theta_2$ are adapted on the user's support set $\mathcal{S}_i$ by minimizing the Mean Squared Error (MSE):
+MeLU separates the updates into a local inner loop and a global outer one. During the \emph{local update} the embedding parameters $\theta_1$ are frozen, and only the decision-making parameters $\theta_2$ are adapted on the user's support set $\mathcal{S}_i$ by minimizing the Mean Squared Error (MSE):
 \begin{equation}
     \mathcal{L}_{\mathcal{S}_i}(\theta_1, \theta_2) = \frac{1}{|\mathcal{S}_i|} \sum_{j \in \mathcal{S}_i} (y_{ij} - \hat{y}_{ij})^2,
 \end{equation}
@@ -92,7 +94,7 @@ yielding user-specific parameters $\theta_2^{(i)}$ after one or more gradient st
 \begin{equation}
     \theta_2^{(i)} \leftarrow \theta_2 - \alpha \nabla_{\theta_2} \mathcal{L}_{\mathcal{S}_i}(\theta_1, \theta_2).
 \end{equation}
-Instead, during the \emph{global update}, the meta-learner evaluates the adapted parameters $\theta_2^{(i)}$ on the query set $\mathcal{Q}_i$ across a mini-batch of users $\mathcal{B}$, updating both $\theta_1$ and $\theta_2$ with outer learning rate $\beta$:
+During the \emph{global update} the model evaluates the adapted parameters $\theta_2^{(i)}$ on the query set $\mathcal{Q}_i$ across a mini-batch of users $\mathcal{B}$, updating both $\theta_1$ and $\theta_2$ with outer learning rate $\beta$:
 \begin{equation}
 \begin{aligned}
     \theta_1 \leftarrow \theta_1 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_1} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}),
@@ -100,7 +102,7 @@ Instead, during the \emph{global update}, the meta-learner evaluates the adapted
     \theta_2 \leftarrow \theta_2 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_2} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}).
 \end{aligned}
 \end{equation}
-At inference time, a cold user's preferences are estimated by adapting $\theta_2$ on their available support interactions $\mathcal{S}_i$ and predicting ratings for unseen items. We highlight that the original MeLU framework also implemented a heuristic evidence candidate selection rule based on global gradient norms and item popularity, but it assumes passive support sets during standard evaluation too.~\cite{lee2019melu}—a limitation we directly address in Section~\ref{sec:method_al}.
+At inference time, a cold user's preferences are estimated by adapting $\theta_2$ on their available support interactions $\mathcal{S}_i$ and predicting ratings for unseen items. The original paper also proposes a rule to select the items to show to new users, based on gradient norms and item popularity, but it tests this rule only in a user study. In the experiments on the ratings the support set is given. We work on this in Section~\ref{sec:method_al}.
 
 \subsection{Item text}
 \label{sec:method_text}
@@ -127,18 +129,18 @@ with $p = 0.5$. A hidden field becomes a zero vector, which is also what the mod
 \subsection{Active learning}
 \label{sec:method_al}
 
-Since standard meta-learning’s way to handle new users is by supposing that their support sets $\mathcal{S}_i$ have already been observed before adaptation, we thought about implementing Active Learning (AL)~\cite{settles2009active} to minimize onboarding friction by actively selecting the most informative subset of items $\mathcal{S}_i^{(k)} \subseteq \mathcal{S}_i$ for local adaptation.
+MeLU assumes that the support set $\mathcal{S}_i$ of a new user is already available. With Active Learning (AL)~\cite{settles2009active} we choose which items the user should rate, so that the model adapts on a small subset $\mathcal{S}_i^{(k)} \subseteq \mathcal{S}_i$.
 
-\paragraph{Leak-Free Fixed-Query Protocol.}
-Here another challenge arises: if candidate items were sampled from the union $\mathcal{S}_i \cup \mathcal{Q}_i$ with the remaining items forming the test set, evaluation leakage would be introduced, caused by different AL strategies evaluating on query sets of different size and difficulty. Therefore, to guarantee a strictly fair comparison, we separate candidate selection from evaluation. The workflow goes like this: for each cold-start user task $\mathcal{T}_i$, we limit the candidate pool only to the support set, $\mathcal{C}_i = \mathcal{S}_i$, while holding the query set $\mathcal{Q}_i$ fixed and disjoint across all strategies and budgets $k$. Then, if $|\mathcal{S}_i| \le k$, all available support items are held ($\mathcal{S}_i^{(k)} = \mathcal{S}_i$); otherwise, a selection policy chooses $k$ items $\mathcal{S}_i^{(k)} \subset \mathcal{S}_i$ and first-order local adaptation is then performed on $\mathcal{S}_i^{(k)}$ starting from the initial meta-learned parameters $\theta_2$, and prediction error is measured on the fixed $\mathcal{Q}_i$.
+\paragraph{Evaluation Protocol.}
+If the candidates were taken from $\mathcal{S}_i \cup \mathcal{Q}_i$ and the remaining items were used as test set, each strategy would be tested on different items, some easier than others. For this reason the candidates come only from the support set, $\mathcal{C}_i = \mathcal{S}_i$, and the query set $\mathcal{Q}_i$ is the same for all strategies and budgets $k$. If $|\mathcal{S}_i| \le k$ we keep all the support items ($\mathcal{S}_i^{(k)} = \mathcal{S}_i$). Otherwise the strategy chooses $k$ of them, the model adapts on $\mathcal{S}_i^{(k)}$ with first-order updates, and the error is measured on $\mathcal{Q}_i$.
 
 \paragraph{Selection Strategies.}
-We benchmark four query selection strategies:
+We compare five strategies:
 
 \begin{enumerate}
-    \item \textbf{Random Sampling:} Samples $k$ items uniformly at random without replacement from $\mathcal{C}_i$. This serves as an unbiased baseline reflecting passive onboarding.
+    \item \textbf{Random Sampling:} Samples $k$ items uniformly at random without replacement from $\mathcal{C}_i$. This is the baseline.
 
-    \item \textbf{Ensemble Uncertainty:} Following deep ensemble uncertainty estimation~\cite{lakshminarayanan2017simple}, we train $M = 5$ independent MeLU models $\{f_{\theta^{(m)}}\}_{m=1}^{M}$ with distinct random seeds. For each candidate $j \in \mathcal{C}_i$, we compute the predictive variance across ensemble members prior to adaptation:
+    \item \textbf{Ensemble Uncertainty:} As in deep ensembles~\cite{lakshminarayanan2017ensembles}, we use $M = 5$ copies $\{f_{\theta^{(m)}}\}_{m=1}^{M}$ of the same model, trained with different random seeds. For each candidate $j \in \mathcal{C}_i$, we compute the predictive variance across ensemble members prior to adaptation:
     \begin{equation}
     \begin{aligned}
         u_{\mathrm{ens}}(j) = \frac{1}{M - 1} \sum_{m=1}^{M} \left(\hat{y}_{ij}^{(m)} - \bar{y}_{ij}\right)^2,
@@ -146,9 +148,9 @@ We benchmark four query selection strategies:
         \bar{y}_{ij} = \frac{1}{M}\sum_{m=1}^{M} \hat{y}_{ij}^{(m)},
     \end{aligned}
     \end{equation}
-    and select the top-$k$ items with highest variance, targeting regions of maximum model disagreement.
+    and select the $k$ items with the highest variance.
 
-    \item \textbf{Expected Model Change (EMC):} EMC ~\cite{settles2008multiple} selects items expected to produce the largest update on the user-specific decision-making parameters $\theta_2$ prior to adaptation. Since the true rating $y \in \mathcal{Y} = \{1, \dots, 5\}$ is unknown before querying, we take the expectation of the $L_2$ norm of the local MSE gradient over the rating prior $P(y)$ estimated from the training split:
+    \item \textbf{Expected Model Change (EMC):} EMC~\cite{settles2008multiple} selects items expected to produce the largest update on the user-specific decision-making parameters $\theta_2$ prior to adaptation. Since the true rating $y \in \mathcal{Y} = \{1, \dots, 5\}$ is unknown before querying, we take the expectation of the $L_2$ norm of the local MSE gradient over the rating prior $P(y)$ estimated from the training split:
     \begin{equation}
     \begin{aligned}
         u_{\mathrm{emc}}(j) = \sum_{y \in \mathcal{Y}} P(y) \left\| \nabla_{\theta_2} \left(\hat{y}_{ij} - y\right)^2 \right\|_2 = 
@@ -158,12 +160,12 @@ We benchmark four query selection strategies:
     \end{equation}
     Factoring out the scalar $2|\hat{y}_{ij} - y|$ via the chain rule allows computing $u_{\mathrm{emc}}(j)$ with a single backward pass per candidate item rather than $|\mathcal{Y}|$ separate passes, selecting the top-$k$ items with largest expected norm.
 
-    \item \textbf{Text Diversity:} This strategy ~\cite{sener2018active} maximizes semantic coverage of the candidate pool using dense item text embeddings $\mathbf{e}_j \in \mathbb{R}^d$ extracted from item descriptions~\cite{reimers2019sbert}. Starting from an initial item drawn uniformly at random from $\mathcal{C}_i$ to form $\mathcal{S}_i^{(1)}$, we iteratively add the candidate maximizing its minimum cosine distance to the already selected set $\mathcal{S}_i^{(t)}$ ($1 \le t < k$):
+    \item \textbf{Text Diversity:} This strategy~\cite{sener2018active} looks for items that are different from each other, using the text vectors $e_j$ of Section~\ref{sec:method_text} computed with BGE~\cite{xiao2024cpack} on the plot or, for the models that use the text, on the full description. Starting from an initial item drawn uniformly at random from $\mathcal{C}_i$ to form $\mathcal{S}_i^{(1)}$, we iteratively add the candidate maximizing its minimum cosine distance to the already selected set $\mathcal{S}_i^{(t)}$ ($1 \le t < k$):
     \begin{equation}
-        j^* = \arg\max_{j \in \mathcal{C}_i \setminus \mathcal{S}_i^{(t)}} \min_{s \in \mathcal{S}_i^{(t)}} \left( 1 - \frac{\mathbf{e}_j^\top \mathbf{e}_s}{\|\mathbf{e}_j\|_2 \|\mathbf{e}_s\|_2} \right).
+        j^* = \arg\max_{j \in \mathcal{C}_i \setminus \mathcal{S}_i^{(t)}} \min_{s \in \mathcal{S}_i^{(t)}} \left( 1 - e_j^\top e_s \right).
     \end{equation}
 
-    \item \textbf{Hybrid (EMC + Random Sampling):} This method combines gradient-based utility on the first query with unbiased exploration on subsequent interactions. Specifically, the first item is chosen deterministically by maximizing $u_{\mathrm{emc}}(j)$, which makes Hybrid identcal to EMC when $k=1$. Each subsequent items ($1 < t \le k$) is sampled uniformly without replacement from $\mathcal{C}_i \setminus \{j^*\}$, lowering the risk of repeatedly selecting high-gradient outliers while mantaining a representative sample of the user's rating distribution
+    \item \textbf{Hybrid (EMC + Random Sampling):} The first item is the one with the highest $u_{\mathrm{emc}}(j)$, so with $k=1$ Hybrid is identical to EMC. The other $k-1$ items are sampled uniformly without replacement from the remaining ones.
 \end{enumerate}
 
 \subsection{Datasets}
@@ -233,7 +235,7 @@ User mean & \textbf{0.508} & \textbf{0.534} & \textbf{0.474} & \textbf{0.495} \\
 \subsection{Active learning}
 \label{sec:results_al}
 
-Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show Active Learning (AL) results across budgets $k \in \{1, 3, 5, 10\}$ on MovieLens-1M and Amazon Movies \& TV averaged over 5 random seeds. The evaluation is based on the gradient-adapted meta-learners (\texttt{MeLU tuned} and \texttt{MeLU + text} on both datasets, as well as \texttt{Proto-MAML + text} on MovieLens-1M) excluding \texttt{ProtoNet} as it performs no innerloop gradient adaptation. We also report the active selection rate (\emph{Sel.}) alongside MAE, defined as the fraction of test users whose support set strictly exceeds the budget ($|\mathcal{S}_i| > k$); users with $|\mathcal{S}_i| \le k$ keep all available support interactions across all strategies.
+Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets $k \in \{1, 3, 5, 10\}$, averaged over 5 seeds. We test MeLU without text (\texttt{MeLU tuned}) and the final model of Section~\ref{sec:results_text} (\texttt{MeLU + text}) on both datasets, and \texttt{Proto-MAML + text} on MovieLens-1M. \texttt{ProtoNet} is not included because it has no gradient steps. The column \emph{Sel.} is the fraction of test users with more than $k$ support items ($|\mathcal{S}_i| > k$). The other users keep all their support items with every strategy.
 
 \begin{table*}[t]
 \centering
@@ -251,7 +253,7 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show Active Learning (AL) 
  & 1  & 1.00 & 0.942 & 1.015 & \textbf{0.931} & \textbf{0.931} & 0.955 & 1.018 & 0.993$^*$ & \textbf{0.918}$^{\dagger}$ & \textbf{0.918}$^{\dagger}$ & 1.021 & 1.027 & 0.994$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & 1.024 \\
  & 3  & 0.98 & 0.844 & 0.869 & 0.838 & 0.843 & \textbf{0.833}$^*$ & 0.856 & 0.849 & \textbf{0.835}$^{\dagger}$ & 0.842$^*$ & 0.850 & 0.865 & 0.854$^*$ & 0.858 & \textbf{0.853}$^*$ & \textbf{0.853} \\
  & 5  & 0.95 & 0.812 & 0.833 & 0.819 & 0.813 & \textbf{0.810} & 0.813 & 0.816 & 0.813 & \textbf{0.811} & \textbf{0.811} & 0.819 & 0.824 & 0.829 & \textbf{0.813}$^*$ & 0.814 \\
- & 10 & 0.83 & \textbf{0.787} & 0.798 & 0.799 & 0.788 & 0.792 & 0.784 & 0.787 & 0.797 & \textbf{0.783} & 0.788 & 0.789 & 0.796 & 0.798 & \textbf{0.788} & 0.789 \\
+ & 10 & 0.83 & \textbf{0.787} & 0.798 & 0.799 & 0.788 & 0.792 & 0.784 & 0.787 & 0.797 & \textbf{0.783} & 0.788 & 0.789 & 0.796 & 0.798 & \textbf{0.788}$^*$ & 0.789 \\
 \midrule
 \multirow{4}{*}{u-cold}
  & 1  & 1.00 & 0.946 & 0.989 & \textbf{0.926}$^{\dagger}$ & \textbf{0.926}$^{\dagger}$ & 0.936 & 1.016 & 1.012$^*$ & \textbf{0.916}$^{\dagger}$ & \textbf{0.916}$^{\dagger}$ & 1.010 & 1.014 & 0.986$^{\dagger}$ & \textbf{0.943}$^{\dagger}$ & \textbf{0.943}$^{\dagger}$ & 1.015 \\
@@ -313,17 +315,17 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show Active Learning (AL) 
 \end{tabular}
 \end{table*}
 
-\paragraph{Sample Efficiency and Dataset Sparsity.}
-As we can see, rapid adaptation keeps up with the full-history performance within $k = 5$ to $k = 10$ across both datasets. For instance, in the \texttt{u-cold} split with \texttt{MeLU + text}, the best active policy reaches a MAE of $0.777$ at $k=10$ on MovieLens-1M (with a $0.014$-point difference compared to the $0.763$ full-support score) and $0.579$ on Amazon Movies \& TV (with a $0.005$-point difference compared to the $0.574$ full-support score). We also highlight a structural difference between the two benchmarks, as the active selection rate (\emph{Sel.}) reaches $83\%$ of \texttt{u-cold} users on MovieLens-1M having more than $10$ support items, while in the Amazon Movies \& TV dataset only $41\%$ of \texttt{u-cold} users (and $27\%$ of \texttt{ui-cold} users) exceed $k=10$. As a consequence, on Amazon the differences between query policies are most notable for $k \in \{1, 3, 5\}$, whereas at $k=10$ most users fall back to their full support set.
+\paragraph{Comparison with the full support set.}
+With ten ratings the error is close to the one obtained with all the available ratings, but always higher, by 0.003 to 0.015. In \texttt{u-cold} with \texttt{MeLU + text} the best strategy has a MAE of $0.777$ at $k=10$ on MovieLens-1M, against $0.763$ with the full support set, and of $0.579$ against $0.574$ on Amazon. On MovieLens-1M $83\%$ of the \texttt{u-cold} users have more than $10$ support items, while on Amazon they are $41\%$ ($27\%$ in \texttt{ui-cold}). The others keep their whole support set, so at $k=10$ the strategies can hardly differ on Amazon.
 
-\paragraph{Single-Shot Onboarding ($k=1$) and Impact of Text Features.}
-In the extreme single-shot regime ($k=1$), Expected Model Change (EMC, which coincides with Hybrid at $k=1$) performs significantly well over Random Sampling whenever rich item representations are available. On MovieLens-1M, EMC reduces \texttt{u-cold} MAE from $0.946$ to $0.926$ ($p = 4\times 10^{-3}$) on \texttt{MeLU tuned}, from $1.016$ to $0.916$ ($p = 2\times 10^{-28}$) on \texttt{MeLU + text}, and from $1.014$ to $0.943$ ($p = 1\times 10^{-19}$) on \texttt{Proto-MAML + text}, with comparable gains on \texttt{i-cold} and \texttt{ui-cold} ($1.098$ vs.\ $1.141$ on \texttt{MeLU + text}). On Amazon Movies \& TV, an informative interaction emerges between metadata sparsity and gradient-based querying: without text (\texttt{MeLU tuned}), EMC degrades $k=1$ performance (\texttt{u-cold} MAE worsens from $1.107$ to $1.199$, $p = 7\times 10^{-9}$) because sparse categorical attributes yield noisy single-item gradients. Once dense text embeddings are introduced (\texttt{MeLU + text}), EMC becomes highly effective in unseen-item regimes, cutting MAE from $0.943$ to $0.868$ ($p = 1\times 10^{-18}$) on \texttt{i-cold} and from $0.962$ to $0.892$ ($p = 1\times 10^{-4}$) on \texttt{ui-cold}.
+\paragraph{One rating ($k=1$).}
+On MovieLens-1M EMC, which is the same as Hybrid here, is the best strategy when the model uses the text. In \texttt{u-cold} the MAE goes from $1.016$ to $0.916$ with \texttt{MeLU + text} ($p = 2\times 10^{-28}$) and from $1.014$ to $0.943$ with \texttt{Proto-MAML + text} ($p = 1\times 10^{-19}$), and it is lower in the other states too. Without text the gain is smaller and significant only in \texttt{u-cold} (from $0.946$ to $0.926$, $p = 4\times 10^{-3}$). On Amazon without text EMC is worse than random in all the states (in \texttt{u-cold} from $1.107$ to $1.199$, $p = 7\times 10^{-9}$). With the text it is better on new items, from $0.943$ to $0.868$ in \texttt{i-cold} ($p = 1\times 10^{-18}$) and from $0.962$ to $0.892$ in \texttt{ui-cold} ($p = 1\times 10^{-4}$), but it does not help when the items are known: in \texttt{u-cold} it is worse than random ($0.919$ against $0.899$, $p = 9\times 10^{-3}$). The gradient of a single item may be too noisy when the item has only a few categorical fields, but we did not test this.
 
-\paragraph{Multi-Step Budgets ($k \ge 3$)}
-The tendency of EMC in degrading as the budgets increase is visible with Random Sampling (rising from $0.777$ to $0.792$ at $k=10$ on MovieLens \texttt{u-cold} with \texttt{MeLU + text}). This is caused by the way EMC selects items: it maximizes expected gradient norm and this makes selection to pick polarizing outliers over and over which applies bias to local MAML updates. \texttt{Hybrid} resolves this  by anchoring the first query via EMC and then sampling the remaining items uniformly, in this way it preserves the strong first initialization while matching or outperforming Random at $k \in \{3, 5, 10\}$. Also Text Diversity gains excellent results at intermediate budgets $(k = 3, 5)$ in colditem scenario-obtaining the lowest MAE on MovieLens ui-cold across all three backbones and on Amazon u-cold at $k = 5$.
+\paragraph{More ratings ($k \ge 3$).}
+EMC loses its advantage as $k$ grows, and at $k=10$ it is worse than random in every state of MovieLens-1M ($0.792$ against $0.777$ in \texttt{u-cold} with \texttt{MeLU + text}). It may keep choosing unusual items, but we did not test this either. Hybrid does not have this problem: from $k=3$ on it is never worse than random by more than $0.003$. Text Diversity has the lowest MAE in \texttt{ui-cold} on MovieLens-1M at $k=3$ and $k=5$ with all three models, but the differences from random are not significant.
 
-\paragraph{Behavior of Ensemble Uncertainty.}
-Finally, Ensemble Uncertainty gets worse results than Random Sampling on both the MovieLens (\texttt{MeLU tuned}) and Amazon (text-aware) models. This shows that when predictions disagree across different runs, they tend to pick unclear or noisy items that disrupt local adaptation.
+\paragraph{Uncertainty.}
+The results of Ensemble Uncertainty depend on the model. On Amazon with \texttt{MeLU + text} it is always worse than random, and on MovieLens-1M without text it is worse in most cases. With the two models that use the text on MovieLens-1M, instead, it is significantly better than random at $k=1$ in all four states.
 
 \section{Conclusion}
 \label{sec:conclusion}
