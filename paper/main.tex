@@ -59,7 +59,7 @@ Recommender systems have become a fundamental tool in the digital era, helping u
 \end{enumerate}
 
 In this paper, we address all three challenges by implementing a unified text-aware meta-learning framework built upon dense semantic representations extracted from item descriptions (movie plots).
-First, [TODO]
+First, we add to MeLU the text of each item, and we test which encoder to use and whether the text should replace the categorical fields or be used together with them.
 Second, [TODO]
 Third, we integrate Active Learning (AL) directly into the meta-testing phase. We notice that standard evaluation protocols that dynamically split candidate pools into support and query sets accidentally introduce evaluation leakage, since different selection strategies end up being tested on items of varying difficulty. To ensure a fair comparison, we introduce a leak-free evaluation protocol and test five selection criteria under tight budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Hybrid, and Text Diversity. Our experiment on MovieLens-1M and Amazon Movies \& TV show that active selection is able to match or surpass full-history adaptation using only 5 to 10 queried items. Specifically, analytically weighted EMC works best for single-shot onboarding ($k=1$) when supported by rich item features, while Hybrid and Text Diversity reach the highest overall accuracy at $k=3$ and $k=5$. On the other hand, Ensemble Uncertainty underperforms random selection on the base model, due to high-variance items acting as polarizing outliers that make MAML gradient updates misinterpret.
 
@@ -104,6 +104,22 @@ At inference time, a cold user's preferences are estimated by adapting $\theta_2
 
 \subsection{Item text}
 \label{sec:method_text}
+
+For MeLU an item is a list of categories: age rating, genres, directors and actors. In MovieLens-1M, 52\% of the directors and 58\% of the actors of the new films never appear in the films used for training, so for many new films these fields tell the model nothing. Almost all the new films have a plot, though.
+
+We add a text to each item $j$, either the plot alone or a longer description with title, genres, directors, actors and plot. The text goes through a pretrained sentence encoder that we do not train, so each item is encoded only once. The resulting unit vector $e_j$ (a zero vector if the plot is missing) is projected to the size $d_e$ of the other embeddings:
+\begin{equation}
+    z_j = W_t e_j + b_t, \qquad z_j \in \mathbb{R}^{d_e}.
+\end{equation}
+$W_t$ and $b_t$ are learned in the outer loop with the rest of $\theta_1$. Adapting them to each user as well did not help.
+
+We tried three encoders: MiniLM~\cite{reimers2019sbert, wang2020minilm}, BGE-base~\cite{xiao2024cpack} and Qwen3-Embedding-0.6B~\cite{zhang2025qwen3embedding}. The text can be used instead of the item fields, $x_0 = [U_i; z_j]$, or together with them, $x_0 = [U_i; I_j; z_j]$.
+
+When they are used together, the model can still rely on directors and actors. To make it use the text we hide these two fields at random during training. For each item $j$ and each of the two fields $q$,
+\begin{equation}
+    \tilde{E}_{jq} = m_{jq}\, E_{jq} c_{jq}, \qquad m_{jq} \sim \mathrm{Bernoulli}(1 - p),
+\end{equation}
+with $p = 0.5$. A hidden field becomes a zero vector, which is also what the model receives when the field is missing. At test time we hide nothing.
 
 \subsection{Text-based user initialization}
 \label{sec:method_init}
@@ -164,6 +180,52 @@ We benchmark four query selection strategies:
 
 \subsection{Item text}
 \label{sec:results_text}
+
+Table~\ref{tab:text} shows the MAE of all the versions. With the plot instead of the fields, BGE is the best encoder on new items (0.894, while MeLU has 0.918), but the model gets worse on warm users. If we keep the fields and add the plot, warm users improve, while new items improve only slightly (0.912). Hiding directors and actors during training gives a model that works in both cases. With the full description it reaches 0.892 on new items, and it is better than MeLU in all four states ($p < 0.02$, Wilcoxon test paired over users). Qwen3 is the largest encoder we tried, but it is not better than BGE on new items.
+
+To check that the model uses the meaning of the text, we trained the version without fields on random vectors of the same size. The error on new items goes up to 0.955, worse than MeLU.
+
+Predicting the average rating of the user is hard to beat. It has a MAE of 0.897 on new items, very close to our model, and when the user is new too the difference is not significant ($p = 0.56$). The average gives the same score to all the items, so it cannot rank them. On new items nDCG@3 is 0.643 for our model, 0.616 for MeLU and 0.567 for the average.
+
+We chose the final model by looking at the MovieLens-1M test results, so these numbers are a bit optimistic. On Amazon we used the same model and changed only the learning rates. The error on new items goes from 0.692 to 0.575, but hiding the fields does not help there, and the description alone works better (0.528). Even random vectors without the fields reach 0.570, so on Amazon the fields themselves seem to hurt MeLU on new items. We did not investigate why. The average of the user has a lower error than every model in the table, because about two thirds of the ratings are five stars, but our model ranks new items better (nDCG@3 of 0.858 against 0.836).
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{5pt}
+\caption{Item text, MAE over 5 seeds. ``Only'' rows have no item fields. New users are u-cold, new items i-cold, both ui-cold. The best value of each column is in bold, for each dataset.}
+\label{tab:text}
+\begin{tabular}{lcccc}
+\toprule
+ & warm & u-cold & i-cold & ui-cold \\
+\midrule
+\multicolumn{5}{l}{\emph{MovieLens-1M}} \\
+MeLU & 0.775 & 0.770 & 0.918 & 0.912 \\
+\addlinespace
+Plot only, MiniLM & 0.790 & 0.782 & 0.908 & 0.901 \\
+Plot only, BGE & 0.784 & 0.776 & 0.894 & 0.888 \\
+Plot only, Qwen3 & 0.781 & 0.773 & 0.918 & 0.909 \\
+Description only, BGE & 0.775 & 0.766 & 0.898 & 0.890 \\
+\addlinespace
+Fields + plot, MiniLM & 0.769 & 0.766 & 0.914 & 0.909 \\
+Fields + plot, BGE & 0.768 & 0.765 & 0.912 & 0.906 \\
+Fields + plot, Qwen3 & 0.767 & 0.765 & 0.914 & 0.907 \\
+Fields + description, BGE & \textbf{0.766} & \textbf{0.762} & 0.902 & 0.897 \\
+\quad with field dropout & 0.769 & 0.763 & \textbf{0.892} & \textbf{0.887} \\
+\addlinespace
+Random vectors only & 0.785 & 0.777 & 0.955 & 0.950 \\
+User mean & 0.818 & 0.808 & 0.897 & 0.888 \\
+\midrule
+\multicolumn{5}{l}{\emph{Amazon Movies \& TV}} \\
+MeLU & 0.559 & 0.579 & 0.692 & 0.704 \\
+Description only, BGE & 0.548 & 0.570 & 0.528 & 0.545 \\
+Fields + description, BGE & 0.550 & 0.570 & 0.572 & 0.587 \\
+\quad with field dropout & 0.553 & 0.574 & 0.575 & 0.589 \\
+Random vectors only & 0.562 & 0.582 & 0.570 & 0.586 \\
+User mean & \textbf{0.508} & \textbf{0.534} & \textbf{0.474} & \textbf{0.495} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Text-based user initialization}
 \label{sec:results_init}
