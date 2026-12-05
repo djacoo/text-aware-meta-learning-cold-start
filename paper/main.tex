@@ -465,6 +465,12 @@ The results of Ensemble Uncertainty depend on the model. On Amazon with MeLU + t
 \section{Contributions}
 \label{sec:contributions}
 
+\textbf{Jacopo Parretti} reimplemented MeLU (model, training, evaluation, learning rate search and significance tests) and added the item text: the sentence encoders, the fusion with the item fields and the dropout of directors and actors. He built the Amazon Movies \& TV dataset, the baselines (user mean, text kNN and ProtoNet) and the Hybrid strategy, and ran the final experiments. He wrote Sections~\ref{sec:method_text}, \ref{sec:datasets}, \ref{sec:training}, \ref{sec:baselines} and~\ref{sec:results_text} and made Figure~\ref{fig:pipeline}.
+
+\textbf{Stefano Giampaoli} implemented the active learning strategies (Random Sampling, Ensemble Uncertainty, Expected Model Change and Text Diversity) and the protocol that keeps the same query set for all of them, and wrote the dataset download. He wrote the first draft of the abstract and the introduction, Sections~\ref{sec:melu} and~\ref{sec:method_al}, and the active learning results (Section~\ref{sec:results_al}).
+
+\textbf{Alessio Brighenti} designed and implemented the user initialization from text: the prototype of the liked and disliked items, the projection that shifts the output layer, and their use in training and evaluation. He wrote Sections~\ref{sec:method_init} and~\ref{sec:results_init}.
+
 {
     \small
     \bibliographystyle{ieeenat_fullname}
