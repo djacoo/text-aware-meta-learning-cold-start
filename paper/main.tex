@@ -44,13 +44,13 @@ University of Verona\\
 \maketitle
 
 \begin{abstract}
-Recommender systems struggle with new users and new items, because there are few ratings to learn from, or none. MeLU uses meta-learning to adapt a shared model to each user from a few ratings, but it describes items only through categorical fields and takes the ratings of a new user as given. We extend MeLU in three ways and test them on MovieLens-1M and Amazon Movies \& TV. We add the text of the items through pretrained sentence encoders, we start the adaptation of each user from a prototype built on the texts of the items they rated, and we compare five strategies to choose which items a new user should rate. On MovieLens-1M the text lowers the MAE on new items from 0.918 to 0.892, and the prototype lowers it to 0.882. When a new user gives a single rating, choosing the item with Expected Model Change lowers the error from 1.016 to 0.916, while with ten ratings a random choice is about as good as the others. The average rating of the user is still hard to beat, above all on Amazon. The code is available at \url{https://github.com/djacoo/text-aware-meta-learning-cold-start}.
+Recommender systems struggle with new users and new items, because there are few ratings to learn from, or none. MeLU uses meta-learning to adapt a shared model to each user from a few ratings, but it describes items only through categorical fields and takes the ratings of a new user as given. We extend MeLU in three ways and test them on MovieLens-1M and Amazon Movies \& TV. We add the text of the items through pretrained sentence encoders, we start the adaptation of each user from a prototype built on the texts of the items they rated, and we compare five strategies to choose which items a new user should rate. On MovieLens-1M the text lowers the mean absolute error (MAE) on new items from 0.918 to 0.892, and the prototype lowers it to 0.882. When a new user gives a single rating, choosing the item with Expected Model Change lowers the error of new MovieLens-1M users from 1.016 to 0.916, while with ten ratings a random choice is about as good as the others. The average rating of the user is still hard to beat, especially on Amazon. The code is available at \url{https://github.com/djacoo/text-aware-meta-learning-cold-start}.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
 
-Recommender systems help users to choose among many products. They still have problems in the so-called ``cold-start'' scenarios, where there is little data to decide which items to recommend. This happens when a new product is released, when a new user signs up, or on platforms with sparse data~\cite{zhang2025coldstart}. Meta-learning is one way to adapt a model to a user from a few ratings. The Meta-Learned User Preference Estimator (MeLU) builds on Model-Agnostic Meta-Learning (MAML) to learn a shared set of starting parameters across users, allowing the model to quickly adapt to a new user's preferences in just a few local gradient steps~\cite{lee2019melu}. This approach has three main limitations:
+Recommender systems help users choose among many products. They still have problems in the so-called ``cold-start'' scenarios, where there is little data to decide which items to recommend. This happens when a new product is released, when a new user signs up, or on platforms with sparse data~\cite{zhang2025coldstart}. Meta-learning is one way to adapt a model to a user from a few ratings. The Meta-Learned User Preference Estimator (MeLU) builds on Model-Agnostic Meta-Learning (MAML) to learn starting parameters shared by all users, so that a few gradient steps are enough to adapt the model to a new user~\cite{lee2019melu}. This approach has three main limitations:
 
 \begin{enumerate}
     \item Items are mostly represented by categorical fields, such as genres, actors or directors. For a new item these fields do not show how similar it is to what the user has already rated.
@@ -59,9 +59,9 @@ Recommender systems help users to choose among many products. They still have pr
 \end{enumerate}
 
 In this paper we work on all three limitations, using the text of the items.
-First, we add to MeLU the text of each item, and we test which encoder to use and whether the text should replace the categorical fields or be used together with them.
+First, we add the text of each item to MeLU, and we test which encoder to use and whether the text should replace the categorical fields or be used together with them.
 Second, [TODO]
-Third, we use Active Learning (AL) to choose which items a new user rates. We compare five strategies with small budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Text Diversity and Hybrid. All of them are tested on the same query items. With ten ratings the error gets close to the one obtained with all the available ratings, but it is never lower. With a single rating EMC is the best choice when the model uses the text, except on Amazon when the items are already known. Hybrid is equal to EMC with one rating and stays close to random choice with more.
+Third, we use active learning to choose which items a new user rates. We compare five strategies with small budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Text Diversity and Hybrid. All of them are tested on the same query items. With ten ratings the error gets close to the one obtained with all the available ratings, but it is never lower. With a single rating EMC is the best choice when the model uses the text, except on Amazon when the items are not new. Hybrid is equal to EMC with one rating and stays close to random with more.
 
 \section{Method}
 \label{sec:method}
@@ -112,39 +112,39 @@ Figure~\ref{fig:pipeline} shows the model and where the three parts of our work 
 \draw[arr] (shift) -- (inner);
 \draw[arr] (inner.north) |- ($(dec.south) + (0, -0.35)$) -- (dec.south);
 \end{tikzpicture}
-\caption{Overview. MeLU embeds user and item fields and adapts the decision layers $\theta_2$ to each user on the support set, while the embeddings $\theta_1$ are shared. In training the error on the query set updates $\theta_1$, $\theta_2$ and the prototype, and directors and actors are hidden at random (dropout). Blue: item text (Section~\ref{sec:method_text}). Violet: user initialization from text (Section~\ref{sec:method_init}). Green: active learning (Section~\ref{sec:method_al}).}
+\caption{Overview. MeLU embeds user and item fields and adapts the decision layers $\theta_2$ to each user on the support set, while the embeddings $\theta_1$ are shared. In training the error on the query set updates $\theta_1$, $\theta_2$ and the prototype. Directors and actors are hidden at random during training (dropout). Blue: item text (Section~\ref{sec:method_text}). Violet: user initialization from text (Section~\ref{sec:method_init}). Green: active learning (Section~\ref{sec:method_al}).}
 \label{fig:pipeline}
 \end{figure*}
 
 \subsection{MeLU}
 \label{sec:melu}
-MeLU~\cite{lee2019melu} treats the cold-start problem as a meta-learning problem and is built upon MAML~\cite{finn2017maml}. Here each user $i$ corresponds to an individual learning task $\mathcal{T}_i$, and its interaction history is separated into a \emph{support set} $\mathcal{S}_i$ used for local personalization and a \emph{query set} $\mathcal{Q}_i$ used to evaluate the adapted model and to compute the global updates.
+MeLU~\cite{lee2019melu} builds on MAML~\cite{finn2017maml} and treats each user $i$ as a task $\mathcal{T}_i$. The ratings of the user are split into a \emph{support set} $\mathcal{S}_i$, used to adapt the model, and a \emph{query set} $\mathcal{Q}_i$, used to measure the error of the adapted model and to update the shared parameters.
 
-\paragraph{User Preference Estimator.}
-Given a user $i$ with $P$ categorical attributes and an item $j$ with $Q$ categorical attributes, MeLU first maps each one-hot feature vector $c_{ip}$ and $c_{jq}$ into dense $d_e$-dimensional embeddings by concatenating learned embedding matrices $E_{ip}$ and $E_{jq}$ into user and item representations:
+\paragraph{User preference estimator.}
+A user $i$ has $P$ categorical fields and an item $j$ has $Q$. Each one-hot field $c_{ip}$ of the user and $c_{jq}$ of the item is multiplied by a learned matrix, $E_{ip}$ or $E_{jq}$, to get a $d_e$-dimensional embedding. The embeddings are concatenated into $U_i$ and $I_j$:
 \begin{equation}
 \begin{aligned}
     U_i &= [E_{i1}c_{i1}; \dots; E_{iP}c_{iP}]^\top, \\
     I_j &= [E_{j1}c_{j1}; \dots; E_{jQ}c_{jQ}]^\top.
 \end{aligned}
 \end{equation}
-We denote the set of all user and item embedding parameters as $\theta_1$. The concatenated representation $x_0 = [U_i; I_j]$ is fed into an $N$-layer fully-connected decision-making network followed by a linear output layer to predict the explicit rating $\hat{y}_{ij}$:
+All the embedding parameters form $\theta_1$. The input $x_0 = [U_i; I_j]$ goes through $N$ fully connected layers, the decision layers, and a linear output layer that predicts the rating $\hat{y}_{ij}$:
 \begin{equation}
     x_n = \mathrm{ReLU}(W_n^\top x_{n-1} + b_n), \qquad
     \hat{y}_{ij} = W_o^\top x_N + b_o,
 \end{equation}
-for $n \in \{1, \dots, N\}$. We denote the decision-making and output layer parameters as $\theta_2 = \{W_1, b_1, \dots, W_N, b_N, W_o, b_o\}$.
+for $n \in \{1, \dots, N\}$. The parameters of the decision and output layers form $\theta_2 = \{W_1, b_1, \dots, W_N, b_N, W_o, b_o\}$.
 
-\paragraph{Double-Level Meta-Optimization.}
-MeLU separates the updates into a local inner loop and a global outer one. During the \emph{local update} the embedding parameters $\theta_1$ are frozen, and only the decision-making parameters $\theta_2$ are adapted on the user's support set $\mathcal{S}_i$ by minimizing the Mean Squared Error (MSE):
+\paragraph{Meta-optimization.}
+MeLU has a local inner loop and a global outer one. In the \emph{local update} $\theta_1$ is frozen, and only $\theta_2$ is adapted on the support set $\mathcal{S}_i$ by minimizing the mean squared error (MSE):
 \begin{equation}
     \mathcal{L}_{\mathcal{S}_i}(\theta_1, \theta_2) = \frac{1}{|\mathcal{S}_i|} \sum_{j \in \mathcal{S}_i} (y_{ij} - \hat{y}_{ij})^2,
 \end{equation}
-yielding user-specific parameters $\theta_2^{(i)}$ after one or more gradient steps with inner learning rate $\alpha$:
+One or more gradient steps with learning rate $\alpha$ give the parameters $\theta_2^{(i)}$ of the user:
 \begin{equation}
     \theta_2^{(i)} \leftarrow \theta_2 - \alpha \nabla_{\theta_2} \mathcal{L}_{\mathcal{S}_i}(\theta_1, \theta_2).
 \end{equation}
-During the \emph{global update} the model evaluates the adapted parameters $\theta_2^{(i)}$ on the query set $\mathcal{Q}_i$ across a mini-batch of users $\mathcal{B}$, updating both $\theta_1$ and $\theta_2$ with outer learning rate $\beta$:
+In the \emph{global update} the adapted parameters $\theta_2^{(i)}$ are evaluated on the query sets $\mathcal{Q}_i$ of a batch of users $\mathcal{B}$, and $\theta_1$ and $\theta_2$ are updated with learning rate $\beta$:
 \begin{equation}
 \begin{aligned}
     \theta_1 \leftarrow \theta_1 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_1} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}),
@@ -152,14 +152,14 @@ During the \emph{global update} the model evaluates the adapted parameters $\the
     \theta_2 \leftarrow \theta_2 - \beta \sum_{i \in \mathcal{B}} \nabla_{\theta_2} \mathcal{L}_{\mathcal{Q}_i}(\theta_1, \theta_2^{(i)}).
 \end{aligned}
 \end{equation}
-At inference time, a cold user's preferences are estimated by adapting $\theta_2$ on their available support interactions $\mathcal{S}_i$ and predicting ratings for unseen items. The original paper also proposes a rule to select the items to show to new users, based on gradient norms and item popularity, but it tests this rule only in a user study. In the experiments on the ratings the support set is given. We work on this in Section~\ref{sec:method_al}.
+At test time $\theta_2$ is adapted on the support set of the new user, and the adapted model predicts the ratings of the query items. The original paper also proposes a rule to select the items to show to new users, based on gradient norms and item popularity, but it tests this rule only in a user study. In its offline experiments the support set is fixed. We work on this in Section~\ref{sec:method_al}.
 
 \subsection{Item text}
 \label{sec:method_text}
 
 For MeLU an item is a list of categories: age rating, genres, directors and actors. In MovieLens-1M, 52\% of the directors and 58\% of the actors of the new films never appear in the films used for training, so for many new films these fields tell the model nothing. Almost all the new films have a plot, though.
 
-We add a text to each item $j$, either the plot alone or a longer description with title, genres, directors, actors and plot. The text goes through a pretrained sentence encoder that we do not train, so each item is encoded only once. The resulting unit vector $e_j$ (a zero vector if the plot is missing) is projected to the size $d_e$ of the other embeddings:
+We add text to each item $j$, either the plot alone or a longer description with title, genres, directors, actors and plot. The text goes through a pretrained sentence encoder that we do not train, so each item is encoded only once. The resulting unit vector $e_j$ (a zero vector if only the plot is used and it is missing) is projected to the size $d_e$ of the other embeddings:
 \begin{equation}
     z_j = W_t e_j + b_t, \qquad z_j \in \mathbb{R}^{d_e}.
 \end{equation}
@@ -179,18 +179,18 @@ with $p = 0.5$. A hidden field becomes a zero vector, which is also what the mod
 \subsection{Active learning}
 \label{sec:method_al}
 
-MeLU assumes that the support set $\mathcal{S}_i$ of a new user is already available. With Active Learning (AL)~\cite{settles2009active} we choose which items the user should rate, so that the model adapts on a small subset $\mathcal{S}_i^{(k)} \subseteq \mathcal{S}_i$.
+MeLU assumes that the support set $\mathcal{S}_i$ of a new user is already available. With active learning~\cite{settles2009active} we choose which items the user should rate, so that the model adapts on a small subset $\mathcal{S}_i^{(k)} \subseteq \mathcal{S}_i$.
 
-\paragraph{Evaluation Protocol.}
-If the candidates were taken from $\mathcal{S}_i \cup \mathcal{Q}_i$ and the remaining items were used as test set, each strategy would be tested on different items, some easier than others. For this reason the candidates come only from the support set, $\mathcal{C}_i = \mathcal{S}_i$, and the query set $\mathcal{Q}_i$ is the same for all strategies and budgets $k$. If $|\mathcal{S}_i| \le k$ we keep all the support items ($\mathcal{S}_i^{(k)} = \mathcal{S}_i$). Otherwise the strategy chooses $k$ of them, the model adapts on $\mathcal{S}_i^{(k)}$ with first-order updates, and the error is measured on $\mathcal{Q}_i$.
+\paragraph{Evaluation protocol.}
+If the candidates were taken from $\mathcal{S}_i \cup \mathcal{Q}_i$ and the remaining items were used as the test set, each strategy would be tested on different items, some easier than others. For this reason the candidates come only from the support set, $\mathcal{C}_i = \mathcal{S}_i$, and the query set $\mathcal{Q}_i$ is the same for all strategies and budgets $k$. If $|\mathcal{S}_i| \le k$ we keep all the support items ($\mathcal{S}_i^{(k)} = \mathcal{S}_i$). Otherwise the strategy chooses $k$ of them, the model adapts on $\mathcal{S}_i^{(k)}$ with first-order updates, and the error is measured on $\mathcal{Q}_i$.
 
-\paragraph{Selection Strategies.}
+\paragraph{Selection strategies.}
 We compare five strategies:
 
 \begin{enumerate}
-    \item \textbf{Random Sampling:} Samples $k$ items uniformly at random without replacement from $\mathcal{C}_i$. This is the baseline.
+    \item \emph{Random Sampling} picks $k$ items of $\mathcal{C}_i$ at random, without replacement. This is the baseline.
 
-    \item \textbf{Ensemble Uncertainty:} As in deep ensembles~\cite{lakshminarayanan2017ensembles}, we use $M = 5$ copies $\{f_{\theta^{(m)}}\}_{m=1}^{M}$ of the same model, trained with different random seeds. For each candidate $j \in \mathcal{C}_i$, we compute the predictive variance across ensemble members prior to adaptation:
+    \item \emph{Ensemble Uncertainty} follows deep ensembles~\cite{lakshminarayanan2017ensembles}. We use the $M = 5$ copies $\{f_{\theta^{(m)}}\}_{m=1}^{M}$ of the same model trained with the five seeds of Section~\ref{sec:training}. Before adaptation, we compute the variance of their predictions for each candidate $j \in \mathcal{C}_i$:
     \begin{equation}
     \begin{aligned}
         u_{\mathrm{ens}}(j) = \frac{1}{M - 1} \sum_{m=1}^{M} \left(\hat{y}_{ij}^{(m)} - \bar{y}_{ij}\right)^2,
@@ -198,9 +198,9 @@ We compare five strategies:
         \bar{y}_{ij} = \frac{1}{M}\sum_{m=1}^{M} \hat{y}_{ij}^{(m)},
     \end{aligned}
     \end{equation}
-    and select the $k$ items with the highest variance.
+    and pick the $k$ items with the highest variance.
 
-    \item \textbf{Expected Model Change (EMC):} EMC~\cite{settles2008multiple} selects items expected to produce the largest update on the user-specific decision-making parameters $\theta_2$ prior to adaptation. Since the true rating $y \in \mathcal{Y} = \{1, \dots, 5\}$ is unknown before querying, we take the expectation of the $L_2$ norm of the local MSE gradient over the rating prior $P(y)$ estimated from the training split:
+    \item \emph{Expected Model Change} (EMC)~\cite{settles2008multiple, settles2009active} picks the items that would change $\theta_2$ the most before adaptation. The rating $y \in \mathcal{Y} = \{1, \dots, 5\}$ is not known before we ask for it, so we average the $L_2$ norm of the gradient of the local MSE over the ratings, weighted by their frequency $P(y)$ in the training users:
     \begin{equation}
     \begin{aligned}
         u_{\mathrm{emc}}(j) = \sum_{y \in \mathcal{Y}} P(y) \left\| \nabla_{\theta_2} \left(\hat{y}_{ij} - y\right)^2 \right\|_2 = 
@@ -208,21 +208,56 @@ We compare five strategies:
         \sum_{y \in \mathcal{Y}} P(y) \cdot 2\left|\hat{y}_{ij} - y\right| \left\| \nabla_{\theta_2} \hat{y}_{ij} \right\|_2.
     \end{aligned}
     \end{equation}
-    Factoring out the scalar $2|\hat{y}_{ij} - y|$ via the chain rule allows computing $u_{\mathrm{emc}}(j)$ with a single backward pass per candidate item rather than $|\mathcal{Y}|$ separate passes, selecting the top-$k$ items with largest expected norm.
+    Since $2|\hat{y}_{ij} - y|$ is a scalar, one backward pass per candidate is enough instead of $|\mathcal{Y}|$. We pick the $k$ items with the largest $u_{\mathrm{emc}}(j)$.
 
-    \item \textbf{Text Diversity:} This strategy~\cite{sener2018active} looks for items that are different from each other, using the text vectors $e_j$ of Section~\ref{sec:method_text} computed with BGE~\cite{xiao2024cpack} on the plot or, for the models that use the text, on the full description. Starting from an initial item drawn uniformly at random from $\mathcal{C}_i$ to form $\mathcal{S}_i^{(1)}$, we iteratively add the candidate maximizing its minimum cosine distance to the already selected set $\mathcal{S}_i^{(t)}$ ($1 \le t < k$):
+    \item \emph{Text Diversity} looks for items that are different from each other, with the k-center greedy selection of~\cite{sener2018active} applied to the text vectors $e_j$ of Section~\ref{sec:method_text}. These are computed with BGE~\cite{xiao2024cpack} on the plot for MeLU, and on the full description for the models that use the text. The first item $\mathcal{S}_i^{(1)}$ is random. Then we keep adding the candidate whose cosine distance to the closest item of $\mathcal{S}_i^{(t)}$ ($1 \le t < k$) is largest:
     \begin{equation}
         j^* = \arg\max_{j \in \mathcal{C}_i \setminus \mathcal{S}_i^{(t)}} \min_{s \in \mathcal{S}_i^{(t)}} \left( 1 - e_j^\top e_s \right).
     \end{equation}
 
-    \item \textbf{Hybrid (EMC + Random Sampling):} The first item is the one with the highest $u_{\mathrm{emc}}(j)$, so with $k=1$ Hybrid is identical to EMC. The other $k-1$ items are sampled uniformly without replacement from the remaining ones.
+    \item \emph{Hybrid} combines EMC and Random Sampling. The first item is the one with the highest $u_{\mathrm{emc}}(j)$, so with $k=1$ Hybrid is identical to EMC. The other $k-1$ items are sampled uniformly without replacement from the remaining ones.
 \end{enumerate}
 
 \subsection{Datasets}
 \label{sec:datasets}
 
+We use MovieLens-1M~\cite{harper2015movielens} in the version extended by the MeLU authors, and the Movies \& TV category of Amazon Reviews 2023~\cite{hou2024blair}. Table~\ref{tab:data} gives the number of users in each state.
+
+\paragraph{MovieLens-1M.} The MeLU files have 6,040 users and 3,881 films. Each film has an age rating, genres, directors, actors and a plot, and each user has gender, age, occupation and zip code. Films released from 1998 on are the new items, and 1,208 users, a fifth of them, are the new users. This gives four states: warm (known users and items), user-cold (u-cold), item-cold (i-cold) and user-item-cold (ui-cold).
+
+\paragraph{Amazon Movies \& TV.} We start from the 5-core ratings and keep the products that have a title and a description. The same film is often sold as several products (DVD, Blu-ray, special editions), so we merge products with the same title, after removing formats and edition names, unless they have different directors. We keep the most rated product of each film and then the 5,000 most rated films. Genres come from the Amazon category labels, mapped by keywords to the MovieLens genres. We take at most 3 directors and 5 actors per film, and the MPAA rating as age rating. There are no user fields. The new items are the last 40\% of the films by date of first review, as Amazon has no reliable release year. With 20\%, the share of new films in MovieLens, only 361 users would have enough ratings on new items in the item-cold state, and 100 in the user-item-cold state. Of the 9,879 users with 13 to 100 ratings, a random 20\% are the new users. Ratings are very skewed: 67\% are five stars, against 26\% in MovieLens.
+
+\paragraph{Tasks.} As in MeLU, each user with 13 to 100 ratings in a state is a task. The ratings are shuffled with the seed of the run, the last 10 are the query set and the others the support set. Warm users are split once into 80\% for training, 10\% for validation and 10\% for testing. Models are trained only on the warm training users, and the three cold states are used only for testing.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Users per state and median size of the support set $|\mathcal{S}_i|$. The query set always has 10 items.}
+\label{tab:data}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{MovieLens-1M} & \multicolumn{2}{c}{Amazon} \\
+State & users & $|\mathcal{S}_i|$ & users & $|\mathcal{S}_i|$ \\
+\midrule
+Warm, training & 2,122 & 30 & 3,181 & 8 \\
+Warm, validation & 265 & 33 & 397 & 9 \\
+Warm, test & 266 & 32 & 399 & 8 \\
+User-cold & 668 & 30 & 1,016 & 9 \\
+Item-cold & 2,863 & 21 & 1,442 & 6 \\
+User-item-cold & 723 & 20 & 376 & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Training settings}
 \label{sec:training}
+
+As in MeLU, embeddings have size $d_e = 32$ and the decision network has two hidden layers of 64 units. Every model is trained for 30 epochs with Adam~\cite{kingma2015adam} and batches of 32 users. The two hidden layers and the output layer are adapted in the inner loop. In training the inner loop keeps second-order gradients. At test time the adaptation is first-order, which gives the same parameters at a lower cost. After each epoch we measure the MAE on the warm validation users and keep the best epoch.
+
+With the learning rates of the MeLU paper ($\alpha = 5 \times 10^{-6}$, $\beta = 5 \times 10^{-5}$, one inner step) our MeLU has a much higher error (Section~\ref{sec:baselines}). We therefore chose them with a grid search on the warm validation users, with $\alpha \in \{10^{-4}, 10^{-3}, 10^{-2}\}$, $\beta \in \{10^{-4}, 5 \times 10^{-4}, 10^{-3}\}$ and 1 or 5 inner steps. The best values are $\alpha = \beta = 10^{-3}$ on MovieLens and $\alpha = 10^{-2}$, $\beta = 10^{-4}$ on Amazon, both with 5 steps. We searched them for MeLU without text and used them for all the MeLU models of the same dataset. ProtoNet has no inner loop and uses a learning rate of $10^{-3}$ on both datasets.
+
+Each model is trained with five seeds, which also change the split of the ratings into support and query sets. We report the mean over the seeds of the MAE and of nDCG@3, both computed per user and averaged over users. nDCG@3 ranks the 10 query items by predicted rating, with gain $2^{y} - 1$ as in MeLU. To compare two models we average the MAE of each user over the seeds and use a two-sided Wilcoxon signed-rank test~\cite{wilcoxon1945}, paired over users.
 
 \section{Results}
 \label{sec:results}
@@ -230,16 +265,63 @@ We compare five strategies:
 \subsection{Baselines}
 \label{sec:baselines}
 
+Besides MeLU we use three baselines:
+\begin{itemize}
+    \item \emph{User mean} gives every query item the average rating of the support set.
+    \item \emph{Text kNN} predicts an average of the support ratings, weighted by the cosine similarity between the text vectors of the support item and of the query item (BGE on the full description, negative values set to zero). If no weight is positive it falls back to the user mean. It needs no training.
+    \item \emph{ProtoNet}~\cite{snell2017protonets} treats the five ratings as classes. Items are encoded by the MeLU embeddings and hidden layers, without user fields. The prototype of a rating is the mean of the support items with that rating, and a query item gets a softmax over the negative squared distances to the prototypes of the ratings present in the support set. It is trained with cross-entropy on the query items whose rating is in the support set, and it predicts the expected rating, so that it can be scored with MAE. ProtoNet + text uses the item input of MeLU + text.
+\end{itemize}
+
+Table~\ref{tab:main} shows all the models. With the learning rates of the MeLU paper the error is much higher than with ours, for example 0.840 against 0.775 on warm MovieLens users and 0.712 against 0.559 on Amazon ($p < 10^{-12}$). From here on MeLU means MeLU with our learning rates, and MeLU + text is MeLU with the full description and hidden directors and actors (Section~\ref{sec:results_text}). ProtoNet is worse than MeLU on MovieLens in every state. On Amazon it is much better than MeLU, but it does not beat the user mean in any state.
+
+The user mean is a strong baseline. On MovieLens new items it is close to our best models, and on Amazon, where two thirds of the ratings are five stars, no trained model has a lower MAE. Text kNN is very close to it. Neither of them ranks well: on warm MovieLens users nDCG@3 is 0.601 for the user mean and 0.668 for text kNN, against 0.733 for MeLU + text. On Amazon new items, though, text kNN ranks as well as our best models.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Main results, mean over 5 seeds. The standard deviation over seeds is at most 0.015 for MAE and 0.023 for nDCG@3. Proto-MAML without text in the item input was trained only on MovieLens-1M. The best value of each column is in bold.}
+\label{tab:main}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{4}{c}{MovieLens-1M} & \multicolumn{4}{c}{Amazon Movies \& TV} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-9}
+ & warm & u-cold & i-cold & ui-cold & warm & u-cold & i-cold & ui-cold \\
+\midrule
+\multicolumn{9}{l}{\emph{MAE $\downarrow$}} \\
+MeLU, paper settings & 0.840 & 0.828 & 0.924 & 0.916 & 0.712 & 0.729 & 0.867 & 0.866 \\
+MeLU & 0.775 & 0.770 & 0.918 & 0.912 & 0.559 & 0.579 & 0.692 & 0.704 \\
+ProtoNet & 0.830 & 0.817 & 0.951 & 0.939 & 0.518 & 0.551 & 0.481 & 0.499 \\
+ProtoNet + text & 0.822 & 0.802 & 0.933 & 0.922 & 0.518 & 0.550 & 0.488 & 0.513 \\
+MeLU + text & \textbf{0.769} & \textbf{0.763} & 0.892 & 0.887 & 0.553 & 0.574 & 0.575 & 0.589 \\
+Proto-MAML & 0.785 & 0.776 & 0.902 & 0.896 &  &  &  &  \\
+Proto-MAML + text & 0.775 & 0.768 & \textbf{0.882} & \textbf{0.876} & 0.538 & 0.560 & 0.541 & 0.554 \\
+User mean & 0.818 & 0.808 & 0.897 & 0.888 & 0.508 & 0.534 & 0.474 & 0.495 \\
+Text kNN & 0.816 & 0.804 & 0.895 & 0.887 & \textbf{0.506} & \textbf{0.533} & \textbf{0.472} & \textbf{0.493} \\
+\midrule
+\multicolumn{9}{l}{\emph{nDCG@3 $\uparrow$}} \\
+MeLU, paper settings & 0.693 & 0.701 & 0.634 & 0.636 & 0.847 & 0.835 & 0.851 & 0.843 \\
+MeLU & 0.726 & 0.736 & 0.616 & 0.615 & 0.851 & 0.843 & 0.850 & 0.845 \\
+ProtoNet & 0.681 & 0.692 & 0.590 & 0.594 & 0.829 & 0.817 & 0.842 & 0.830 \\
+ProtoNet + text & 0.698 & 0.707 & 0.598 & 0.603 & 0.839 & 0.828 & 0.843 & 0.836 \\
+MeLU + text & \textbf{0.733} & \textbf{0.738} & 0.643 & 0.642 & 0.857 & 0.849 & 0.858 & 0.853 \\
+Proto-MAML & 0.712 & 0.723 & 0.618 & 0.617 &  &  &  &  \\
+Proto-MAML + text & 0.728 & 0.735 & \textbf{0.651} & \textbf{0.652} & \textbf{0.862} & \textbf{0.856} & 0.859 & 0.853 \\
+User mean & 0.601 & 0.614 & 0.567 & 0.570 & 0.812 & 0.803 & 0.836 & 0.828 \\
+Text kNN & 0.668 & 0.688 & 0.610 & 0.612 & 0.844 & 0.833 & \textbf{0.860} & \textbf{0.854} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
 \subsection{Item text}
 \label{sec:results_text}
 
-Table~\ref{tab:text} shows the MAE of all the versions. With the plot instead of the fields, BGE is the best encoder on new items (0.894, while MeLU has 0.918), but the model gets worse on warm users. If we keep the fields and add the plot, warm users improve, while new items improve only slightly (0.912). Hiding directors and actors during training gives a model that works in both cases. With the full description it reaches 0.892 on new items, and it is better than MeLU in all four states ($p < 0.02$, Wilcoxon test paired over users). Qwen3 is the largest encoder we tried, but it is not better than BGE on new items.
+Table~\ref{tab:text} shows the MAE of all the text variants. With the plot instead of the fields, BGE is the best encoder on new items (0.894, while MeLU has 0.918), but the model gets worse on warm users. If we keep the fields and add the plot, warm users improve, while new items improve only slightly (0.912). Hiding directors and actors during training gives a model that works both for warm users and for new items. With the full description it reaches 0.892 on new items, and we call this model MeLU + text. It is better than MeLU in all four states ($p < 0.02$, Wilcoxon test paired over users). Qwen3 is the largest encoder we tried, but it is not better than BGE on new items.
 
 To check that the model uses the meaning of the text, we trained the version without fields on random vectors of the same size. The error on new items goes up to 0.955, worse than MeLU.
 
-Predicting the average rating of the user is hard to beat. It has a MAE of 0.897 on new items, very close to our model, and when the user is new too the difference is not significant ($p = 0.56$). The average gives the same score to all the items, so it cannot rank them. On new items nDCG@3 is 0.643 for our model, 0.616 for MeLU and 0.567 for the average.
+The user mean has a MAE of 0.897 on new items, very close to our model, and when the user is new too the difference is not significant ($p = 0.56$). The user mean gives the same score to all the items, so it cannot rank them. On new items nDCG@3 is 0.643 for our model, 0.616 for MeLU and 0.567 for the user mean.
 
-We chose the final model by looking at the MovieLens-1M test results, so these numbers are a bit optimistic. On Amazon we used the same model and changed only the learning rates. The error on new items goes from 0.692 to 0.575, but hiding the fields does not help there, and the description alone works better (0.528). Even random vectors without the fields reach 0.570, so on Amazon the fields themselves seem to hurt MeLU on new items. We did not investigate why. The average of the user has a lower error than every model in the table, because about two thirds of the ratings are five stars, but our model ranks new items better (nDCG@3 of 0.858 against 0.836).
+We chose the final model by looking at the MovieLens-1M test results, so these numbers are a bit optimistic. On Amazon we used the same model and changed only the learning rates. The error on new items goes from 0.692 to 0.575, but hiding the fields does not help there, and the description alone works better (0.528). Even random vectors without the fields reach 0.570, so on Amazon the fields themselves seem to hurt MeLU on new items. We did not investigate why. The user mean has a lower error than every model in the table, because about two thirds of the ratings are five stars, but our model ranks new items better (nDCG@3 of 0.858 against 0.836).
 
 \begin{table}[t]
 \centering
@@ -285,19 +367,19 @@ User mean & \textbf{0.508} & \textbf{0.534} & \textbf{0.474} & \textbf{0.495} \\
 \subsection{Active learning}
 \label{sec:results_al}
 
-Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets $k \in \{1, 3, 5, 10\}$, averaged over 5 seeds. We test MeLU without text (\texttt{MeLU tuned}) and the final model of Section~\ref{sec:results_text} (\texttt{MeLU + text}) on both datasets, and \texttt{Proto-MAML + text} on MovieLens-1M. \texttt{ProtoNet} is not included because it has no gradient steps. The column \emph{Sel.} is the fraction of test users with more than $k$ support items ($|\mathcal{S}_i| > k$). The other users keep all their support items with every strategy.
+Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets $k \in \{1, 3, 5, 10\}$, averaged over 5 seeds. We test MeLU and MeLU + text on both datasets, and Proto-MAML + text on MovieLens-1M. ProtoNet is not included because it has no inner loop. The column \emph{Sel.} is the fraction of test users with more than $k$ support items ($|\mathcal{S}_i| > k$). The other users keep all their support items with every strategy.
 
 \begin{table*}[t]
 \centering
 \scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{Active Learning MAE on \textbf{MovieLens-1M} across evaluation regimes and interaction budgets $k$ (5-seed mean). \emph{Sel.} denotes the fraction of users with $|\mathcal{S}_i| > k$. Best results per row are in \textbf{bold}; $^*$ and $^{\dagger}$ indicate statistically significant improvements over Random Sampling ($p < 0.05$ and $p < 0.005$, two-sided Wilcoxon signed-rank test).}
+\caption{Active learning on MovieLens-1M, MAE over 5 seeds. \emph{Sel.} is the fraction of users with $|\mathcal{S}_i| > k$. The best strategy of each model and row is in bold. $^*$ and $^{\dagger}$: better than Random Sampling with $p < 0.05$ and $p < 0.005$ (two-sided Wilcoxon signed-rank test).}
 \label{tab:al_movielens}
 \begin{tabular}{ll c ccccc ccccc ccccc}
 \toprule
-& & & \multicolumn{5}{c}{\textbf{MeLU tuned}} & \multicolumn{5}{c}{\textbf{MeLU + text}} & \multicolumn{5}{c}{\textbf{Proto-MAML + text}} \\
+& & & \multicolumn{5}{c}{\textbf{MeLU}} & \multicolumn{5}{c}{\textbf{MeLU + text}} & \multicolumn{5}{c}{\textbf{Proto-MAML + text}} \\
 \cmidrule(lr){4-8} \cmidrule(lr){9-13} \cmidrule(lr){14-18}
-\textbf{Regime} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
+\textbf{State} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
 \midrule
 \multirow{4}{*}{warm}
  & 1  & 1.00 & 0.942 & 1.015 & \textbf{0.931} & \textbf{0.931} & 0.955 & 1.018 & 0.993$^*$ & \textbf{0.918}$^{\dagger}$ & \textbf{0.918}$^{\dagger}$ & 1.021 & 1.027 & 0.994$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & \textbf{0.954}$^{\dagger}$ & 1.024 \\
@@ -330,13 +412,13 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets 
 \centering
 \scriptsize
 \setlength{\tabcolsep}{5pt}
-\caption{Active Learning MAE on \textbf{Amazon Movies \& TV} across evaluation regimes and interaction budgets $k$ (5-seed mean). Notation and significance markers ($^*$ for $p < 0.05$, $^{\dagger}$ for $p < 0.005$) follow Table~\ref{tab:al_movielens}.}
+\caption{Active learning on Amazon Movies \& TV, MAE over 5 seeds. Notation as in Table~\ref{tab:al_movielens}.}
 \label{tab:al_amazon}
 \begin{tabular}{ll c ccccc ccccc}
 \toprule
-& & & \multicolumn{5}{c}{\textbf{MeLU tuned}} & \multicolumn{5}{c}{\textbf{MeLU + text}} \\
+& & & \multicolumn{5}{c}{\textbf{MeLU}} & \multicolumn{5}{c}{\textbf{MeLU + text}} \\
 \cmidrule(lr){4-8} \cmidrule(lr){9-13}
-\textbf{Regime} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
+\textbf{State} & $k$ & \textbf{Sel.} & Rand. & Unc. & EMC & Hyb. & Div. & Rand. & Unc. & EMC & Hyb. & Div. \\
 \midrule
 \multirow{4}{*}{warm}
  & 1  & 1.00 & 1.107 & 1.093 & 1.198 & 1.198 & \textbf{1.085} & \textbf{0.885} & 0.888 & 0.896 & 0.896 & \textbf{0.885} \\
@@ -366,16 +448,16 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets 
 \end{table*}
 
 \paragraph{Comparison with the full support set.}
-With ten ratings the error is close to the one obtained with all the available ratings, but always higher, by 0.003 to 0.015. In \texttt{u-cold} with \texttt{MeLU + text} the best strategy has a MAE of $0.777$ at $k=10$ on MovieLens-1M, against $0.763$ with the full support set, and of $0.579$ against $0.574$ on Amazon. On MovieLens-1M $83\%$ of the \texttt{u-cold} users have more than $10$ support items, while on Amazon they are $41\%$ ($27\%$ in \texttt{ui-cold}). The others keep their whole support set, so at $k=10$ the strategies can hardly differ on Amazon.
+With ten ratings the error is close to the one obtained with all the available ratings, but always higher, by 0.003 to 0.015. In u-cold with MeLU + text the best strategy has a MAE of 0.777 at $k=10$ on MovieLens-1M, against 0.763 with the full support set, and of 0.579 against 0.574 on Amazon. On MovieLens-1M 83\% of the u-cold users have more than 10 support items, against 41\% on Amazon (27\% in ui-cold). The others keep their whole support set, so at $k=10$ the strategies can hardly differ on Amazon.
 
 \paragraph{One rating ($k=1$).}
-On MovieLens-1M EMC, which is the same as Hybrid here, is the best strategy when the model uses the text. In \texttt{u-cold} the MAE goes from $1.016$ to $0.916$ with \texttt{MeLU + text} ($p = 2\times 10^{-28}$) and from $1.014$ to $0.943$ with \texttt{Proto-MAML + text} ($p = 1\times 10^{-19}$), and it is lower in the other states too. Without text the gain is smaller and significant only in \texttt{u-cold} (from $0.946$ to $0.926$, $p = 4\times 10^{-3}$). On Amazon without text EMC is worse than random in all the states (in \texttt{u-cold} from $1.107$ to $1.199$, $p = 7\times 10^{-9}$). With the text it is better on new items, from $0.943$ to $0.868$ in \texttt{i-cold} ($p = 1\times 10^{-18}$) and from $0.962$ to $0.892$ in \texttt{ui-cold} ($p = 1\times 10^{-4}$), but it does not help when the items are known: in \texttt{u-cold} it is worse than random ($0.919$ against $0.899$, $p = 9\times 10^{-3}$). The gradient of a single item may be too noisy when the item has only a few categorical fields, but we did not test this.
+On MovieLens-1M, EMC (equal to Hybrid at $k=1$) is the best strategy when the model uses the text. In u-cold the MAE goes from 1.016 to 0.916 with MeLU + text ($p = 2\times 10^{-28}$) and from 1.014 to 0.943 with Proto-MAML + text ($p = 1\times 10^{-19}$), and the MAE is also lower in the other states. Without text the gain is smaller and significant only in u-cold (from 0.946 to 0.926, $p = 4\times 10^{-3}$). On Amazon without text EMC is worse than random in all the states (in u-cold from 1.107 to 1.199, $p = 7\times 10^{-9}$). With the text it is better on new items, from 0.943 to 0.868 in i-cold ($p = 1\times 10^{-18}$) and from 0.962 to 0.892 in ui-cold ($p = 1\times 10^{-4}$), but it does not help when the items are known: in u-cold it is worse than random (0.919 against 0.899, $p = 9\times 10^{-3}$). The gradient of a single item may be too noisy when the item has only a few categorical fields, but we did not test this.
 
 \paragraph{More ratings ($k \ge 3$).}
-EMC loses its advantage as $k$ grows, and at $k=10$ it is worse than random in every state of MovieLens-1M ($0.792$ against $0.777$ in \texttt{u-cold} with \texttt{MeLU + text}). It may keep choosing unusual items, but we did not test this either. Hybrid does not have this problem: from $k=3$ on it is never worse than random by more than $0.003$. Text Diversity has the lowest MAE in \texttt{ui-cold} on MovieLens-1M at $k=3$ and $k=5$ with all three models, but the differences from random are not significant.
+EMC loses its advantage as $k$ grows, and at $k=10$ it is worse than random in every state of MovieLens-1M (0.792 against 0.777 in u-cold with MeLU + text). It may keep choosing unusual items, but we did not test this either. Hybrid does not have this problem: from $k=3$ on it is never worse than random by more than 0.003. Text Diversity has the lowest MAE in ui-cold on MovieLens-1M at $k=3$ and $k=5$ with all three models, but the differences from random are not significant.
 
 \paragraph{Uncertainty.}
-The results of Ensemble Uncertainty depend on the model. On Amazon with \texttt{MeLU + text} it is always worse than random, and on MovieLens-1M without text it is worse in most cases. With the two models that use the text on MovieLens-1M, instead, it is significantly better than random at $k=1$ in all four states.
+The results of Ensemble Uncertainty depend on the model. On Amazon with MeLU + text it is always worse than random, and on MovieLens-1M without text it is worse in most cases. With the two models that use the text on MovieLens-1M, however, it is significantly better than random at $k=1$ in all four states.
 
 \section{Conclusion}
 \label{sec:conclusion}
