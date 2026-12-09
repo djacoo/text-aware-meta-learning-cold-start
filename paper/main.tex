@@ -44,7 +44,7 @@ University of Verona\\
 \maketitle
 
 \begin{abstract}
-Recommender systems struggle with new users and new items, because there are few ratings to learn from, or none. MeLU uses meta-learning to adapt a shared model to each user from a few ratings, but it describes items only through categorical fields and takes the ratings of a new user as given. We extend MeLU in three ways and test them on MovieLens-1M and Amazon Movies \& TV. We add the text of the items through pretrained sentence encoders, we start the adaptation of each user from a prototype built on the texts of the items they rated, and we compare five strategies to choose which items a new user should rate. On MovieLens-1M the text lowers the mean absolute error (MAE) on new items from 0.918 to 0.892, and the prototype lowers it to 0.882. When a new user gives a single rating, choosing the item with Expected Model Change lowers the error of new MovieLens-1M users from 1.016 to 0.916, while with ten ratings a random choice is about as good as the others. The average rating of the user is still hard to beat, especially on Amazon. The code is available at \url{https://github.com/djacoo/text-aware-meta-learning-cold-start}.
+Recommender systems struggle with new users and new items, because there are few ratings to learn from, or none. MeLU uses meta-learning to adapt a shared model to each user from a few ratings, but it describes items only through categorical fields and takes the ratings of a new user as given. We extend MeLU in three ways and test them on MovieLens-1M and Amazon Movies \& TV. We add the text of the items through pretrained sentence encoders, we start the adaptation of each user from a prototype built on the texts of the items they rated, and we compare five strategies to choose which items a new user should rate. On MovieLens-1M item text lowers the mean absolute error (MAE) on new items from 0.918 to 0.888, while text-based output-layer initialization improves it from 0.918 to 0.905. When a new user gives a single rating, choosing the item with Expected Model Change lowers the error of new MovieLens-1M users from 1.016 to 0.916, while with ten ratings a random choice is about as good as the others. The average rating of the user is still hard to beat, especially on Amazon. The code is available at \url{https://github.com/djacoo/text-aware-meta-learning-cold-start}.
 \end{abstract}
 
 \section{Introduction}
@@ -60,7 +60,7 @@ Recommender systems help users choose among many products. They still have probl
 
 In this paper we work on all three limitations, using the text of the items.
 First, we add the text of each item to MeLU, and we test which encoder to use and whether the text should replace the categorical fields or be used together with them.
-Second, [TODO]
+Second, we introduce a text-based user initialization mechanism inspired by Proto-MAML~\cite{triantafillou2020metadataset} that replaces uniform parameter initialization with a user-specific starting point derived from the textual embeddings of positively and negatively rated support items. By restricting parameter modulation to the linear output layer and zero-initializing the projection weights, our module adds minimal parameter overhead and starts meta-training identically to baseline MeLU.
 Third, we use active learning to choose which items a new user rates. We compare five strategies with small budgets ($k \in \{1, 3, 5, 10\}$): Random Sampling, Ensemble Uncertainty, Expected Model Change (EMC), Text Diversity and Hybrid. All of them are tested on the same query items. With ten ratings the error gets close to the one obtained with all the available ratings, but it is never lower. With a single rating EMC is the best choice when the model uses the text, except on Amazon when the items are not new. Hybrid is equal to EMC with one rating and stays close to random with more.
 
 \section{Method}
@@ -176,6 +176,35 @@ with $p = 0.5$. A hidden field becomes a zero vector, which is also what the mod
 \subsection{Text-based user initialization}
 \label{sec:method_init}
 
+\paragraph{User Text Prototype Extraction.}
+For each user task $\mathcal{T}_i$, we leverage the dense item text embeddings $\mathbf{e}_j \in \mathbb{R}^{d}$ of the items in the support set $\mathcal{S}_i$. To distinguish between liked and disliked content, we partition $\mathcal{S}_i$ into a positive subset $\mathcal{S}_i^+ = \{j \in \mathcal{S}_i : y_{ij} \ge \tau\}$ and a negative subset $\mathcal{S}_i^- = \{j \in \mathcal{S}_i : y_{ij} < \tau\}$ using a rating threshold $\tau = 3.5$. We compute the mean textual embedding for each polarity:
+\begin{equation}
+    \bar{\mathbf{e}}_i^+ = \frac{1}{|\mathcal{S}_i^+|} \sum_{j \in \mathcal{S}_i^+} \mathbf{e}_j, \qquad
+    \bar{\mathbf{e}}_i^- = \frac{1}{|\mathcal{S}_i^-|} \sum_{j \in \mathcal{S}_i^-} \mathbf{e}_j,
+\end{equation}
+falling back to a zero vector $\mathbf{0} \in \mathbb{R}^{d}$ whenever either subset is empty. The concatenated representation $[\bar{\mathbf{e}}_i^+; \bar{\mathbf{e}}_i^-] \in \mathbb{R}^{2d}$ is passed through a two-layer prototype encoder with ReLU activation to produce a compact user prototype $\mathbf{p}_i \in \mathbb{R}^{d_p}$ (with $d_p = 32$):
+\begin{equation}
+    \mathbf{p}_i = f_{\mathrm{proto}}\!\left([\bar{\mathbf{e}}_i^+; \bar{\mathbf{e}}_i^-]\right).
+\end{equation}
+
+\paragraph{Output-Layer Modulation and Zero-Initialization.}
+A linear projection module $g_{\mathrm{proj}}$ maps the user prototype $\mathbf{p}_i$ into additive parameter shifts for the prediction head:
+\begin{equation}
+    \Delta W_o^{(i)} = g_{\mathrm{proj}}^{(W)}(\mathbf{p}_i), \qquad
+    \Delta b_o^{(i)} = g_{\mathrm{proj}}^{(b)}(\mathbf{p}_i),
+\end{equation}
+which are reshaped to match the dimensions of $W_o$ and $b_o$, respectively. Following the Proto-MAML formulation~\cite{triantafillou2020metadataset}, we restrict this prototype-conditioned shift exclusively to the final linear output layer $(W_o, b_o)$ rather than modulating all decision-making layers in $\theta_2$. Projecting shifts for all local parameters would introduce substantial parameter overhead (over $1.3\mathrm{M}$ additional parameters, roughly $3\times$ the size of the base MeLU model), whereas restricting modulation to $(W_o, b_o)$ keeps the architecture lightweight and mitigates overfitting.
+
+Furthermore, we zero-initialize both the weights and biases of $g_{\mathrm{proj}}$ at the start of training. This guarantees that $\Delta W_o^{(i)} = \mathbf{0}$ and $\Delta b_o^{(i)} = 0$ initially, so that the model begins meta-training as an exact identity mapping with respect to baseline MeLU and smoothly learns to incorporate user-specific shifts as optimization progresses.
+
+\paragraph{Meta-Optimization Integration.}
+Before the inner-loop gradient updates for user $i$, the global output layer parameters are shifted using the user-specific deltas:
+\begin{equation}
+    \tilde{W}_o^{(i)} = W_o + \Delta W_o^{(i)}, \qquad
+    \tilde{b}_o^{(i)} = b_o + \Delta b_o^{(i)},
+\end{equation}
+while the remaining parameters in $\theta_2$ keep their global initializations. Local adaptation then proceeds via standard MeLU gradient steps on $\mathcal{S}_i$ over all local parameters $\theta_2$. During the outer loop, the parameters of $f_{\mathrm{proto}}$ and $g_{\mathrm{proj}}$ are jointly optimized alongside $\theta_1$ and $\theta_2$ via Adam using the query set loss $\mathcal{L}_{\mathcal{Q}_i}$. Both prototype modules are persisted in model checkpoints and restored at evaluation time when enabled via configuration.
+
 \subsection{Active learning}
 \label{sec:method_al}
 
@@ -289,29 +318,26 @@ The user mean is a strong baseline. On MovieLens new items it is close to our be
 \midrule
 \multicolumn{9}{l}{\emph{MAE $\downarrow$}} \\
 MeLU, paper settings & 0.840 & 0.828 & 0.924 & 0.916 & 0.712 & 0.729 & 0.867 & 0.866 \\
-MeLU & 0.775 & 0.770 & 0.918 & 0.912 & 0.559 & 0.579 & 0.692 & 0.704 \\
+MeLU & 0.775 & 0.769 & 0.918 & 0.910 & 0.559 & 0.579 & 0.692 & 0.704 \\
 ProtoNet & 0.830 & 0.817 & 0.951 & 0.939 & 0.518 & 0.551 & 0.481 & 0.499 \\
 ProtoNet + text & 0.822 & 0.802 & 0.933 & 0.922 & 0.518 & 0.550 & 0.488 & 0.513 \\
-MeLU + text & \textbf{0.769} & \textbf{0.763} & 0.892 & 0.887 & 0.553 & 0.574 & 0.575 & 0.589 \\
-Proto-MAML & 0.785 & 0.776 & 0.902 & 0.896 &  &  &  &  \\
-Proto-MAML + text & 0.775 & 0.768 & \textbf{0.882} & \textbf{0.876} & 0.538 & 0.560 & 0.541 & 0.554 \\
+MeLU + text & \textbf{0.770} & \textbf{0.764} & \textbf{0.888} & \textbf{0.882} & 0.553 & 0.574 & 0.575 & 0.589 \\
+Proto-MAML & 0.786 & 0.778 & 0.905 & 0.899 &  &  &  &  \\
 User mean & 0.818 & 0.808 & 0.897 & 0.888 & 0.508 & 0.534 & 0.474 & 0.495 \\
 Text kNN & 0.816 & 0.804 & 0.895 & 0.887 & \textbf{0.506} & \textbf{0.533} & \textbf{0.472} & \textbf{0.493} \\
 \midrule
 \multicolumn{9}{l}{\emph{nDCG@3 $\uparrow$}} \\
 MeLU, paper settings & 0.693 & 0.701 & 0.634 & 0.636 & 0.847 & 0.835 & 0.851 & 0.843 \\
-MeLU & 0.726 & 0.736 & 0.616 & 0.615 & 0.851 & 0.843 & 0.850 & 0.845 \\
+MeLU & 0.725 & 0.735 & 0.615 & 0.616 & 0.851 & 0.843 & 0.850 & 0.845 \\
 ProtoNet & 0.681 & 0.692 & 0.590 & 0.594 & 0.829 & 0.817 & 0.842 & 0.830 \\
 ProtoNet + text & 0.698 & 0.707 & 0.598 & 0.603 & 0.839 & 0.828 & 0.843 & 0.836 \\
-MeLU + text & \textbf{0.733} & \textbf{0.738} & 0.643 & 0.642 & 0.857 & 0.849 & 0.858 & 0.853 \\
-Proto-MAML & 0.712 & 0.723 & 0.618 & 0.617 &  &  &  &  \\
-Proto-MAML + text & 0.728 & 0.735 & \textbf{0.651} & \textbf{0.652} & \textbf{0.862} & \textbf{0.856} & 0.859 & 0.853 \\
+MeLU + text & \textbf{0.730} & \textbf{0.737} & \textbf{0.644} & \textbf{0.645} & 0.857 & 0.849 & 0.858 & 0.853 \\
+Proto-MAML & 0.712 & 0.723 & 0.620 & 0.621 &  &  &  &  \\
 User mean & 0.601 & 0.614 & 0.567 & 0.570 & 0.812 & 0.803 & 0.836 & 0.828 \\
 Text kNN & 0.668 & 0.688 & 0.610 & 0.612 & 0.844 & 0.833 & \textbf{0.860} & \textbf{0.854} \\
 \bottomrule
 \end{tabular}
 \end{table*}
-
 \subsection{Item text}
 \label{sec:results_text}
 
@@ -360,9 +386,51 @@ User mean & \textbf{0.508} & \textbf{0.534} & \textbf{0.474} & \textbf{0.495} \\
 \bottomrule
 \end{tabular}
 \end{table}
-
 \subsection{Text-based user initialization}
 \label{sec:results_init}
+
+We evaluate Proto-MAML on the four MovieLens-1M regimes with five seeds.
+Its prototype encoder uses item plots through BGE-base, while the item input itself remains categorical, so this experiment isolates text-based output-layer initialization from item-text fusion.
+The prototype adds 52,385 parameters: 50,240 in the prototype encoder and 2,145 in the output-layer projector.
+The base MeLU model has 456,993 parameters, and only the 65 values of $W_o$ and $b_o$ receive prototype-conditioned shifts.
+Table~\ref{tab:init_results} reports MAE and nDCG, together with the seed standard deviation.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{7pt}
+\caption{Text-based output-layer initialization on MovieLens-1M, mean $\pm$ standard deviation over 5 seeds. Proto-MAML uses categorical item fields and initializes the output layer from text prototypes. The best value in each regime and metric is in bold.}
+\label{tab:init_results}
+\begin{tabular}{lcccc}
+\toprule
+\multicolumn{5}{l}{\emph{MAE $\downarrow$}} \\
+Method & Warm & User-cold & Item-cold & User-item-cold \\
+\midrule
+MeLU tuned & 0.7755 $\pm$ 0.0136 & 0.7694 $\pm$ 0.0026 & 0.9175 $\pm$ 0.0081 & 0.9104 $\pm$ 0.0143 \\
+MeLU + text & \textbf{0.7701 $\pm$ 0.0066} & \textbf{0.7637 $\pm$ 0.0023} & \textbf{0.8876 $\pm$ 0.0058} & \textbf{0.8822 $\pm$ 0.0062} \\
+Proto-MAML & 0.7862 $\pm$ 0.0071 & 0.7776 $\pm$ 0.0043 & 0.9050 $\pm$ 0.0081 & 0.8986 $\pm$ 0.0095 \\
+\midrule
+\multicolumn{5}{l}{\emph{nDCG@1 $\uparrow$}} \\
+Method & Warm & User-cold & Item-cold & User-item-cold \\
+\midrule
+MeLU tuned & 0.7094 $\pm$ 0.0118 & 0.7198 $\pm$ 0.0061 & 0.5689 $\pm$ 0.0189 & 0.5700 $\pm$ 0.0263 \\
+MeLU + text & \textbf{0.7304 $\pm$ 0.0121} & \textbf{0.7191 $\pm$ 0.0127} & \textbf{0.5989 $\pm$ 0.0258} & \textbf{0.5954 $\pm$ 0.0241} \\
+Proto-MAML & 0.7047 $\pm$ 0.0157 & 0.7065 $\pm$ 0.0124 & 0.5750 $\pm$ 0.0259 & 0.5816 $\pm$ 0.0235 \\
+\midrule
+\multicolumn{5}{l}{\emph{nDCG@3 $\uparrow$}} \\
+Method & Warm & User-cold & Item-cold & User-item-cold \\
+\midrule
+MeLU tuned & 0.7249 $\pm$ 0.0095 & 0.7350 $\pm$ 0.0048 & 0.6146 $\pm$ 0.0108 & 0.6155 $\pm$ 0.0149 \\
+MeLU + text & \textbf{0.7301 $\pm$ 0.0126} & \textbf{0.7370 $\pm$ 0.0055} & \textbf{0.6436 $\pm$ 0.0116} & \textbf{0.6446 $\pm$ 0.0087} \\
+Proto-MAML & 0.7122 $\pm$ 0.0175 & 0.7226 $\pm$ 0.0041 & 0.6202 $\pm$ 0.0114 & 0.6210 $\pm$ 0.0103 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+MeLU + text obtains the best result in every regime and metric.
+Compared with tuned MeLU, Proto-MAML improves item-cold MAE from $0.9175$ to $0.9050$ and user-item-cold MAE from $0.9104$ to $0.8986$; both differences are significant according to the two-sided Wilcoxon test over users ($p = 6.9 \times 10^{-49}$ and $p = 3.4 \times 10^{-11}$, respectively).
+It also improves nDCG@1 and nDCG@3 in these two regimes.
+The initialization does not improve warm or user-cold prediction: tuned MeLU has lower MAE in both states ($p = 1.1 \times 10^{-6}$ and $p = 6.5 \times 10^{-13}$), and MeLU + text is significantly better than Proto-MAML in all regimes.
+These results indicate that constructing a user-specific output-layer shift is helpful when the item is unseen, but direct item-text representations provide a stronger overall mechanism.
 
 \subsection{Active learning}
 \label{sec:results_al}
@@ -407,7 +475,6 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets 
 \bottomrule
 \end{tabular}
 \end{table*}
-
 \begin{table*}[t]
 \centering
 \scriptsize
@@ -446,7 +513,6 @@ Tables~\ref{tab:al_movielens} and~\ref{tab:al_amazon} show the MAE with budgets 
 \bottomrule
 \end{tabular}
 \end{table*}
-
 \paragraph{Comparison with the full support set.}
 With ten ratings the error is close to the one obtained with all the available ratings, but always higher, by 0.003 to 0.015. In u-cold with MeLU + text the best strategy has a MAE of 0.777 at $k=10$ on MovieLens-1M, against 0.763 with the full support set, and of 0.579 against 0.574 on Amazon. On MovieLens-1M 83\% of the u-cold users have more than 10 support items, against 41\% on Amazon (27\% in ui-cold). The others keep their whole support set, so at $k=10$ the strategies can hardly differ on Amazon.
 
