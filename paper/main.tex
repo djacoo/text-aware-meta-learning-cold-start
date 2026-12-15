@@ -112,7 +112,7 @@ Figure~\ref{fig:pipeline} shows the pipeline of our model.
 \draw[arr] (shift) -- (inner);
 \draw[arr] (inner.north) |- ($(dec.south) + (0, -0.35)$) -- (dec.south);
 \end{tikzpicture}
-\caption{Overview. MeLU embeds user and item fields and adapts the decision layers $\theta_2$ to each user on the support set, while the embeddings $\theta_1$ are shared. In training the error on the query set updates $\theta_1$, $\theta_2$ and the prototype. Directors and actors are hidden at random during training (dropout). Blue: item text (Section~\ref{sec:method_text}). Violet: user initialization from text (Section~\ref{sec:method_init}). Green: active learning (Section~\ref{sec:method_al}).}
+\caption{\textbf{Overview} \emph{Top:} user and item embeddings ($\theta_1$) are concatenated with projected text representations ($z_j$) to predict query ratings via the decision layers ($\theta_2$); directors and actors are randomly dropped during training to prevent over-depandancy on sparse metadata. \emph{Bottom:} for each user, active selection picks $k$ support items ($\mathcal{S}_i^{(k)}$), from which a text prototype shifts the output layer before inner-loop adaptation happens $\theta_2^{(i)}$. Outer-loop training updates $\theta_1$, $\theta_2$, and the prototype modules. \textbf{Blue:} item text (Sec.~\ref{sec:method_text}); \textbf{Violet:} user initialization (Sec.~\ref{sec:method_init}); \textbf{Green:} active learning (Sec.~\ref{sec:method_al}).}
 \label{fig:pipeline}
 \end{figure*}
 
