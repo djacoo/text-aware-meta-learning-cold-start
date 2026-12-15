@@ -112,7 +112,7 @@ Figure~\ref{fig:pipeline} shows the pipeline of our model.
 \draw[arr] (shift) -- (inner);
 \draw[arr] (inner.north) |- ($(dec.south) + (0, -0.35)$) -- (dec.south);
 \end{tikzpicture}
-\caption{\textbf{Overview} \emph{Top:} user and item embeddings ($\theta_1$) are concatenated with projected text representations ($z_j$) to predict query ratings via the decision layers ($\theta_2$); directors and actors are randomly dropped during training to prevent over-depandancy on sparse metadata. \emph{Bottom:} for each user, active selection picks $k$ support items ($\mathcal{S}_i^{(k)}$), from which a text prototype shifts the output layer before inner-loop adaptation happens $\theta_2^{(i)}$. Outer-loop training updates $\theta_1$, $\theta_2$, and the prototype modules. \textbf{Blue:} item text (Sec.~\ref{sec:method_text}); \textbf{Violet:} user initialization (Sec.~\ref{sec:method_init}); \textbf{Green:} active learning (Sec.~\ref{sec:method_al}).}
+\caption{\textbf{Overview} \emph{Top:} user and item embeddings ($\theta_1$) are concatenated with projected text representations ($z_j$) to predict query ratings via the decision layers ($\theta_2$); directors and actors are randomly dropped during training to prevent over-reliance on sparse metadata. \emph{Bottom:} for each user, active selection picks $k$ support items ($\mathcal{S}_i^{(k)}$), from which a text prototype shifts the output layer before inner-loop adaptation yields $\theta_2^{(i)}$. Outer-loop training updates $\theta_1$, $\theta_2$, and the prototype modules. \textbf{Blue:} item text (Sec.~\ref{sec:method_text}); \textbf{Violet:} user initialization (Sec.~\ref{sec:method_init}); \textbf{Green:} active learning (Sec.~\ref{sec:method_al}).}
 \label{fig:pipeline}
 \end{figure*}
 
@@ -167,7 +167,7 @@ Adapting $W_t$ and $b_t$ to each user turned out to be useless, therefore they a
 
 We tried three encoders: MiniLM~\cite{reimers2019sbert, wang2020minilm}, BGE-base~\cite{xiao2024cpack} and Qwen3-Embedding-0.6B~\cite{zhang2025qwen3embedding}. The text can either replace the item fields, $x_0 = [U_i; z_j]$, or it can be used together with them, $x_0 = [U_i; I_j; z_j]$.
 
-In the second scenario, the model can still rely on directors and actors, and in order to make it use text, we hide these two fields randomly during training, which turnes them into zero vectors (during test time, this operation is not executed). For each item $j$ and for each of the two fields $q$,
+In the second scenario, the model can still rely on directors and actors, and in order to make it use text, we hide these two fields randomly during training, which turns them into zero vectors (during test time, this operation is not executed). For each item $j$ and for each of the two fields $q$,
 \begin{equation}
     \tilde{E}_{jq} = m_{jq}\, E_{jq} c_{jq}, \qquad m_{jq} \sim \mathrm{Bernoulli}(1 - p),
 \end{equation}
@@ -529,6 +529,10 @@ The results of Ensemble Uncertainty depend on the model. On Amazon with MeLU + t
 
 \section{Conclusion}
 \label{sec:conclusion}
+
+In this work, we addressed the cold-start problem in meta-learning recommendation by integrating pretrained textual representations into MeLU across three components. First, merging frozen sentence embeddings with random dropout on sparse categorical fields (directors and actors) improves generalization to unseen items while preserving warm-user accuracy. Second, shifting the linear output layer using a user text prototype built from liked and disliked support items provides a lightweight, user-specific initialization that also reduces error on new items when combined with item-level text. Third, under an active learning protocol, Expected Model Change greatly lowers prediction error in single-shot onboarding ($k=1$) when rich text features are available, while our Hybrid strategy avoids gradient degradation at larger budgets ($k \ge 3$) and approaches full-support performance within ten ratings.
+
+Still, simple baselines like user mean and text kNN remain difficult to outperform in MAE for skewed datasets like Amazon Movies \& TV. Future work could examine why categorical metadata interferes with dense text representations on sparse catalogs and expand active query selection from offline support subsampling to interactive multi-turn elicitation.
 
 \section{Contributions}
 \label{sec:contributions}
